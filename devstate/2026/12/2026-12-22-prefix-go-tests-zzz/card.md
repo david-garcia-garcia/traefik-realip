@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: 86c4525
+Reviewed head: 926f391
 Owner decision: None.
 
 ## Review scores
@@ -32,7 +32,7 @@ Owner decision: None.
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Branch | 2026-12-22-prefix-go-tests-zzz pushed | `git` |
-| OpenSpec | none | `openspec/` |
+| OpenSpec | prefix-go-test-files | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/5 | pr-host |
 | CI | not seen | caller omitted CI snapshot |
 | Local tests | none | handoff.yaml localTests |
@@ -66,7 +66,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 86c45259b02ffa4e5f9c52ef49fd6797f406b438 | Card must match the branch you measured |
+| Reviewed head | 926f3912f79a7004816fefb6f9cc85efbbbf4aca | Card must match the branch you measured |
 
 ### Stored data model
 None.
