@@ -6,7 +6,7 @@ The same lookup is published and tested in `traefik-middleware-utilities`. With 
 Priority: P3 — internal duplication, with no current user or operator harm
 
 ## Implementation
-`New` fills an `iplookup.Helper` from the library (v1.0.9), and `isTrustedIP` asks it whether an address is covered. The local lookup is removed. The library is committed in `vendor/`, because Traefik loads plugin dependencies from there.
+`New` fills an `iplookup.Helper` from the library (v1.0.15), and `isTrustedIP` asks it whether an address is covered. The local lookup is removed. The library is committed in `vendor/`, because Traefik loads plugin dependencies from there.
 
 The old and new lookups gave the same answer on 1,000,000 random addresses. Tests now check the trust rules through the plugin.
 
@@ -23,14 +23,14 @@ The old and new lookups gave the same answer on 1,000,000 random addresses. Test
 Ready for review. 0 items remain.
 
 Priority: P3 — internal duplication, with no current user or operator harm
-Reviewed head: 787edb0
+Reviewed head: e0c4ee9
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
 | Measure | Result | What it means |
 | --- | --- | --- |
 | Overall readiness | 6/6 | Ready |
-| CI proof | 6/6 | succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169 |
+| CI proof | 6/6 | succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51020547805 |
 | Local tests proof | N/A | remote PR — CI proof covers this |
 | Review resolution | 6/6 | no open PR comments |
 
@@ -40,7 +40,7 @@ Owner decision: Required. See Explore Decisions.
 | Branch | 2026-12-22-use-shared-iplookup pushed | `git` |
 | OpenSpec | use-shared-iplookup | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/6 | pr-host |
-| CI | build 51019818169 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169 | https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169 |
+| CI | build 51020547805 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51020547805 | https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51020547805 |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -54,7 +54,7 @@ None.
 None.
 
 ## How this fits together
-Ticket 2026-12-22-use-shared-iplookup on branch 2026-12-22-use-shared-iplookup targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/6; CI build 51019818169 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169.
+Ticket 2026-12-22-use-shared-iplookup on branch 2026-12-22-use-shared-iplookup targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/6; CI build 51020547805 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51020547805.
 
 ## Explore Decisions
 | Question | Rank | Decision | By |
@@ -83,7 +83,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 787edb01d0ab48ff38f18090a243f9f80c93ce5b | Card must match the branch you measured |
+| Reviewed head | e0c4ee90a1f43308739e1892adf70619677d06a0 | Card must match the branch you measured |
 
 ### Stored data model
 None.
