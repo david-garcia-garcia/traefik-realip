@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: b81fd0d
+Reviewed head: 7d2c0ab
 Owner decision: None.
 
 ## Review scores
@@ -34,7 +34,7 @@ Owner decision: None.
 | Branch | 2026-12-22-sources-only-configuration pushed | `git` |
 | OpenSpec | configure-only-by-source | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/9 | pr-host |
-| CI | not seen | caller omitted CI snapshot |
+| CI | not seen | ci-host |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -68,7 +68,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | b81fd0d5f2f062b32fa012409efd389cfb376d19 | Card must match the branch you measured |
+| Reviewed head | 7d2c0ab30691e3d902c8a9ff28451f86dfb7cd16 | Card must match the branch you measured |
 
 ### Stored data model
 None.
