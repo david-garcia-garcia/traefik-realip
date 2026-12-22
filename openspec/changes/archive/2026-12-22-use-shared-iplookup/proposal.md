@@ -6,7 +6,7 @@ The plugin has its own CIDR lookup, and the same code is published and tested in
 
 ## What Changes
 
-- `plugin.go` uses `iplookup.Helper` from `github.com/david-garcia-garcia/traefik-middleware-utilities` v1.0.9.
+- `plugin.go` uses `iplookup.Helper` from `github.com/david-garcia-garcia/traefik-middleware-utilities` v1.0.15.
 - Remove `iplookup.go` and its tests. The library tests the lookup itself.
 - Test the trusted IP rules through the plugin.
 - Commit the dependency in `vendor/`, where Traefik loads it from.

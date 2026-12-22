@@ -8,7 +8,7 @@ The same lookup is published and tested in `traefik-middleware-utilities`. With 
 Priority: P3 — internal duplication, with no current user or operator harm
 
 ## Implementation
-`New` fills an `iplookup.Helper` from the library (v1.0.9), and `isTrustedIP` asks it whether an address is covered. The local lookup is removed. The library is committed in `vendor/`, because Traefik loads plugin dependencies from there.
+`New` fills an `iplookup.Helper` from the library (v1.0.15), and `isTrustedIP` asks it whether an address is covered. The local lookup is removed. The library is committed in `vendor/`, because Traefik loads plugin dependencies from there.
 
 The old and new lookups gave the same answer on 1,000,000 random addresses. Tests now check the trust rules through the plugin.
 

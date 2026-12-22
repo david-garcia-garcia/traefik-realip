@@ -13,7 +13,7 @@ The plugin fills the lookup once in `New` and only reads it afterwards. Traefik 
 
 - Call `AddCIDR` with empty metadata. `AddEntry` would start accepting bare addresses.
 - Keep the check in `isTrustedIP`, so its callers do not change.
-- Pin the released version v1.0.9.
+- Pin the released version v1.0.15.
 
 ## Risks / Trade-offs
 
