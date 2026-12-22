@@ -1,30 +1,36 @@
 ## Motivation
-Not yet.
+The plugin checks every connecting address against `trustedIPs` to decide whether it may believe the client IP headers. It used its own CIDR lookup for that check.
+
+The same lookup is published and tested in `traefik-middleware-utilities`. With two copies, a fix made in one does not reach the other. This repository already had to fix its copy once, when trusting `2a02:26f0::/32` also trusted `42.2.38.240`.
+
+Priority: P3 — internal duplication, with no current user or operator harm
 
 ## Implementation
-Not yet.
+`New` fills an `iplookup.Helper` from the library (v1.0.9), and `isTrustedIP` asks it whether an address is covered. The local lookup is removed. The library is committed in `vendor/`, because Traefik loads plugin dependencies from there.
+
+The old and new lookups gave the same answer on 1,000,000 random addresses. Tests now check the trust rules through the plugin.
 
 ## What this changes
 **Operators.** None.
 
 **Admin users.** None.
 
-**Developers.** None.
+**Developers.** The lookup now comes from `traefik-middleware-utilities`. To update it, raise the version in `go.mod` and run `go mod vendor`. The exported `IpLookupHelper` type and its constructors are gone.
 
 **End users.** None.
 
 ## Merge readiness
-In progress. 0 items remain.
+Ready for review. 0 items remain.
 
-Priority: unknown — motivation not written
-Reviewed head: 2e4f5b3
+Priority: P3 — internal duplication, with no current user or operator harm
+Reviewed head: 1c34a49
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
 | Measure | Result | What it means |
 | --- | --- | --- |
-| Overall readiness | 1/6 | Not ready |
-| CI proof | 1/6 | not seen |
+| Overall readiness | 6/6 | Ready |
+| CI proof | 6/6 | succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019268053 |
 | Local tests proof | N/A | remote PR — CI proof covers this |
 | Review resolution | 6/6 | no open PR comments |
 
@@ -34,7 +40,7 @@ Owner decision: Required. See Explore Decisions.
 | Branch | 2026-12-22-use-shared-iplookup pushed | `git` |
 | OpenSpec | use-shared-iplookup | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/6 | pr-host |
-| CI | not seen | caller omitted CI snapshot |
+| CI | build 51019268053 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019268053 | https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019268053 |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -48,7 +54,7 @@ None.
 None.
 
 ## How this fits together
-Ticket 2026-12-22-use-shared-iplookup on branch 2026-12-22-use-shared-iplookup targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/6; CI not seen.
+Ticket 2026-12-22-use-shared-iplookup on branch 2026-12-22-use-shared-iplookup targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/6; CI build 51019268053 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019268053.
 
 ## Explore Decisions
 | Question | Rank | Decision | By |
@@ -60,7 +66,15 @@ Ticket 2026-12-22-use-shared-iplookup on branch 2026-12-22-use-shared-iplookup t
 None.
 
 ## Axis review
-None.
+[Standards](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_standards.md) — 0 total, 0 pending, 0 completed
+[Nitpicks](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_nitpicks.md) — 0 total, 0 pending, 0 completed
+[Spec](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_spec.md) — 0 total, 0 pending, 0 completed
+[Scope](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_scope.md) — 0 total, 0 pending, 0 completed
+[Security](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_security.md) — 0 total, 0 pending, 0 completed
+[Performance](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_performance.md) — 0 total, 0 pending, 0 completed
+[Dead](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_dead.md) — 0 total, 0 pending, 0 completed
+[Test coverage](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-use-shared-iplookup/devstate/2026/12/2026-12-22-use-shared-iplookup/codereview_coverage.md) — 0 total, 0 pending, 0 completed
+
 
 ## Agent review details
 
@@ -69,7 +83,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 2e4f5b32a1b5699ff56055f99b17fb138eea3542 | Card must match the branch you measured |
+| Reviewed head | 1c34a49c822c3703306e9751302ad62239072dbc | Card must match the branch you measured |
 
 ### Stored data model
 None.
