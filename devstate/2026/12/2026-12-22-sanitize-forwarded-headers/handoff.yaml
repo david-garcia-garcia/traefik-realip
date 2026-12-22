@@ -1,0 +1,16 @@
+issueKey: 2026-12-22-sanitize-forwarded-headers
+jobName: 2026-12-22-sanitize-forwarded-headers
+issueHost: local
+issueRef: none
+prHost: github
+ciHost: github
+repoSlug: traefik-realip
+destBranch: master
+localTests: none
+requirement: requirement.md
+comments: none
+explore: none
+change: none
+pr: none
+qualify: qualified
+src: 684b8c41437ec6f2
