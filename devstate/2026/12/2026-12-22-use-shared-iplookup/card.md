@@ -20,17 +20,17 @@ The old and new lookups gave the same answer on 1,000,000 random addresses. Test
 **End users.** None.
 
 ## Merge readiness
-In progress. 0 items remain.
+Ready for review. 0 items remain.
 
 Priority: P3 — internal duplication, with no current user or operator harm
-Reviewed head: f30aac4
+Reviewed head: 787edb0
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
 | Measure | Result | What it means |
 | --- | --- | --- |
-| Overall readiness | 1/6 | Not ready |
-| CI proof | 1/6 | not seen |
+| Overall readiness | 6/6 | Ready |
+| CI proof | 6/6 | succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169 |
 | Local tests proof | N/A | remote PR — CI proof covers this |
 | Review resolution | 6/6 | no open PR comments |
 
@@ -40,7 +40,7 @@ Owner decision: Required. See Explore Decisions.
 | Branch | 2026-12-22-use-shared-iplookup pushed | `git` |
 | OpenSpec | use-shared-iplookup | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/6 | pr-host |
-| CI | not seen | caller omitted CI snapshot |
+| CI | build 51019818169 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169 | https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169 |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -54,7 +54,7 @@ None.
 None.
 
 ## How this fits together
-Ticket 2026-12-22-use-shared-iplookup on branch 2026-12-22-use-shared-iplookup targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/6; CI not seen.
+Ticket 2026-12-22-use-shared-iplookup on branch 2026-12-22-use-shared-iplookup targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/6; CI build 51019818169 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51019818169.
 
 ## Explore Decisions
 | Question | Rank | Decision | By |
@@ -83,7 +83,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | f30aac44033c1d52bbd149fe76c4915ca6f90560 | Card must match the branch you measured |
+| Reviewed head | 787edb01d0ab48ff38f18090a243f9f80c93ce5b | Card must match the branch you measured |
 
 ### Stored data model
 None.
