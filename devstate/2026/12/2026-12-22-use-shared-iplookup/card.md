@@ -23,7 +23,7 @@ The old and new lookups gave the same answer on 1,000,000 random addresses. Test
 In progress. 0 items remain.
 
 Priority: P3 — internal duplication, with no current user or operator harm
-Reviewed head: f427fea
+Reviewed head: 9402477
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -83,7 +83,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | f427fead8d923b14a424430bd4e853503ff752f8 | Card must match the branch you measured |
+| Reviewed head | 9402477597ee53283d4d226e23eed3cdf82c94e3 | Card must match the branch you measured |
 
 ### Stored data model
 None.
