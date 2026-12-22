@@ -21,7 +21,7 @@ The diagnostics header now ends with `peer`, the address of the connection. It i
 In progress. 0 items remain.
 
 Priority: P3 — the proxy address is lost after the rewrite; the access log still has it
-Reviewed head: 100b572
+Reviewed head: 6fcc2ab
 Owner decision: None.
 
 ## Review scores
@@ -80,7 +80,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 100b572fd994bfcb8106c28a5eae5529585af937 | Card must match the branch you measured |
+| Reviewed head | 6fcc2abf5fc833da90f30fed49af760520a0571e | Card must match the branch you measured |
 
 ### Stored data model
 None.
