@@ -1,0 +1,16 @@
+issueKey: 2026-12-22-prefix-go-tests-zzz
+jobName: 2026-12-22-prefix-go-tests-zzz
+issueHost: local
+issueRef: none
+prHost: github
+ciHost: github
+repoSlug: traefik-realip
+destBranch: master
+localTests: none
+requirement: requirement.md
+comments: none
+explore: none
+change: none
+pr: none
+qualify: qualified
+src: 44667a2a163c4831
