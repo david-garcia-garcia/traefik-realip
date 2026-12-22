@@ -293,10 +293,12 @@ spec:
 ```
 
 - **Name.** On the entrypoint, this `Middleware` is `traefik-realip@kubernetescrd`: namespace, name and provider.
+- **Updates.** Traefik watches the ConfigMaps. When the text changes, it builds all the routers and middlewares again, `realip` included, and then starts using them, without a restart.
+  Writing the same text again does nothing. Traefik needs permission to `get`, `list` and `watch` `configmaps`.
 - **Format.** CIDRs separated by line breaks, spaces or commas, with `#` comments. A CIDR written after a comma inside a
   comment (`# old, 10.0.0.0/8`) is an error, because Traefik splits the text on commas before the plugin sees it.
 - **A bad update takes the entrypoint down.** If a ConfigMap or a key is missing, a list is empty, or a CIDR is invalid, the middleware cannot be
-  built. Every router that uses it stops being served, direct traffic included. Validate the list before writing it.
+  built. Every router that uses it stops being served, direct traffic included. Traefik does not keep the last valid list, so validate the new one before writing it.
 
 ## Notes for each CDN
 
@@ -332,7 +334,7 @@ They read `X-Real-Ip` and do not need the CDN's ranges:
 | Consumer | Configuration |
 |---|---|
 | traefik-geoblock | `ipHeaders: [x-real-ip]` |
-| CrowdSec bouncer | Nothing, with `rewriteRemoteAddr: true`, if your version uses the address of the connection when its list of trusted IPs is empty. If it reads the header even then, `ForwardedHeadersCustomName: X-Real-Ip` |
+| CrowdSec bouncer | `ForwardedHeadersCustomName: X-Real-Ip`, also with `rewriteRemoteAddr`, because the default is `X-Forwarded-For`. Leave `ForwardedHeadersTrustedIPs` empty: the header is then read on every request, which is safe only after this plugin |
 | ModSecurity CRS (nginx) | `REAL_IP_HEADER: X-Real-Ip`, and `SET_REAL_IP_FROM` with **Traefik's** address or network (the default, `127.0.0.1`, does not include it when it runs in another container) |
 | `ipAllowList`, `rateLimit` | Nothing, with `rewriteRemoteAddr: true` |
 | `inFlightReq` | `sourceCriterion.ipStrategy.depth: 0`, with `rewriteRemoteAddr: true` |
@@ -358,11 +360,18 @@ The plugin does not modify the `X-Forwarded-For` of a source. If the entrypoint 
 `req.RemoteAddr` is a field of the request that all the middlewares share. Changing it affects everything that runs afterwards,
 which is why Traefik's native middlewares work without an `ipStrategy`.
 
+It is optional. Without it, `RemoteAddr` is still the proxy, and each consumer has to read the header of `clientIPHeader`:
+
+- `rateLimit` and `inFlightReq` can, with `sourceCriterion.requestHeaderName`.
+- `ipAllowList` cannot. It only reads `RemoteAddr` or `X-Forwarded-For`, so it needs the rewrite to avoid repeating the ranges in `ipStrategy`.
+
+With the rewrite:
+
 - The port becomes `0` (`203.0.113.7:0`), because the client's real port is not known. If the client is connected directly, nothing changes.
 - Middlewares that use `ipStrategy.depth` (greater than 0) or `excludedIPs` keep reading `X-Forwarded-For`. Remove those options.
 - Traefik adds `RemoteAddr` to the `X-Forwarded-For` it sends to the backend. With the rewrite, it adds the client instead of the CDN.
   If Traefik lets the header of the CDN through, `1.1.1.1, 203.0.113.7` becomes `1.1.1.1, 203.0.113.7, 203.0.113.7`. A backend that counts positions from the right needs a review.
-- After the rewrite, no later component can know which CDN server made the connection. In the access log it is still in `ClientAddr`.
+- After the rewrite, `RemoteAddr` no longer says which CDN server made the connection. It is in the `peer` of the diagnostics header, and in `ClientAddr` in the access log.
 
 ## What this plugin cannot fix
 
