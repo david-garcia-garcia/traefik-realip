@@ -22,17 +22,17 @@ The choice is made once, before `RemoteAddr` is rewritten. `sources` does not st
 **End users.** None.
 
 ## Merge readiness
-In progress. 1 items remain.
+Ready for review. 1 items remain.
 
 Priority: P2 — visitors can choose their IP when two CDNs share an entrypoint; separate entrypoints avoid it
-Reviewed head: 69c0427
+Reviewed head: 0da2f29
 Owner decision: None.
 
 ## Review scores
 | Measure | Result | What it means |
 | --- | --- | --- |
-| Overall readiness | 1/6 | Not ready |
-| CI proof | 1/6 | not seen |
+| Overall readiness | 6/6 | Ready |
+| CI proof | 6/6 | succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51032704341 |
 | Local tests proof | N/A | remote PR — CI proof covers this |
 | Review resolution | 6/6 | no open PR comments |
 
@@ -42,7 +42,7 @@ Owner decision: None.
 | Branch | 2026-12-22-sanitize-forwarded-headers pushed | `git` |
 | OpenSpec | resolve-client-ip-by-source | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/8 | pr-host |
-| CI | not seen | caller omitted CI snapshot |
+| CI | build 51032704341 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51032704341 | https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51032704341 |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -62,7 +62,7 @@ None.
 
 
 ## How this fits together
-Ticket 2026-12-22-sanitize-forwarded-headers on branch 2026-12-22-sanitize-forwarded-headers targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/8; CI not seen.
+Ticket 2026-12-22-sanitize-forwarded-headers on branch 2026-12-22-sanitize-forwarded-headers targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/8; CI build 51032704341 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51032704341.
 
 ## Explore Decisions
 None.
@@ -88,7 +88,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 2 added / 0 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 69c0427269341a7ab5f552de7c1129c7355c9e3e | Card must match the branch you measured |
+| Reviewed head | 0da2f290f099fab2e271048b4e42a7fa1aac83bc | Card must match the branch you measured |
 
 ### Stored data model
 None.
