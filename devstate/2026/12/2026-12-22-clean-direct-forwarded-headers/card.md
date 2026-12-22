@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: 99a7633
+Reviewed head: edb040b
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -71,7 +71,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 99a76338f75058fba843ac9fe3ed8da730a7c009 | Card must match the branch you measured |
+| Reviewed head | edb040bfac63044e2d320a0b9ad7838f2df5f5fe | Card must match the branch you measured |
 
 ### Stored data model
 None.
