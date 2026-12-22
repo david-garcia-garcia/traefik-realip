@@ -7,8 +7,18 @@
 
 A Traefik plugin that extracts the real client IP address from proxy headers and populates a specified request header.
 
+Its purpose is to be the **single place where the client IP is resolved**: it runs first, decides who the client is, and publishes the
+answer in a header that everything downstream can trust, instead of repeating the trusted proxies in every middleware.
+
+> 📖 **Start with [Client IP addresses behind a proxy](docs/client-ip.md)**: why this is hard, the recommended setup and how to configure each consumer.
+
+> ⚠️ The defaults (`trustAll: true`, leftmost IP) are kept for backward compatibility and **let the client choose its own IP**.
+> Do not use them for anything related to security: set `trustAll: false` with `trustedIPs`, and use `strategy: RightmostUntrusted`.
+
 ## ✨ Features
 
+- **Forgery-resistant extraction**: `RightmostUntrusted` walks `X-Forwarded-For` from the right and skips your proxies
+- **`RemoteAddr` rewrite**: optional, so that `rateLimit` and `ipAllowList` see the client without an `ipStrategy`
 - **Depth-based IP extraction**: Configure exactly which IP to extract from comma-separated lists
 - **Flexible header configuration**: Define headers with custom depth settings for precise control
 - **Synthetic headers**: Special `clientAddress` header provides direct access to `request.RemoteAddr`
@@ -93,7 +103,7 @@ http:
           headerName: "X-Real-IP"          # Header to populate with the real IP
           processHeaders:                  # Headers to check for IP addresses (in order)
             - headerName: "X-Forwarded-For"
-              depth: -1                    # Leftmost IP (original client)
+              depth: -1                    # Leftmost IP (can be forged by the client)
             - headerName: "CF-Connecting-IP"
               depth: -1                    # Leftmost IP
             - headerName: "clientAddress"  # Synthetic header for request.RemoteAddr
@@ -112,8 +122,9 @@ http:
 | `headerName` | string | `"X-Real-IP"` | Name of the header to populate with the extracted IP |
 | `processHeaders` | array of objects | See below | List of headers to process with depth configuration |
 | `forceOverwrite` | boolean | `true` | Always set the header, even if empty (prevents header spoofing) |
+| `rewriteRemoteAddr` | boolean | `false` | Also replace `req.RemoteAddr` with the resolved IP, for everything that runs after the plugin. Requires `trustAll: false`. [Details](docs/client-ip.md#what-rewriteremoteaddr-changes) |
 | `trustAll` | boolean | `true` | Trust all sources (if false, trustedIPs must be configured) |
-| `trustedIPs` | array of strings | `[]` | CIDR blocks of trusted proxy IPs (required if trustAll is false) |
+| `trustedIPs` | array of strings | `[]` | CIDR blocks of trusted proxy IPs (required if trustAll is false). Also accepts a block of text with one CIDR per line and `#` comments, for example [from a ConfigMap](docs/client-ip.md#kubernetes-ranges-in-a-configmap) |
 | `trustedHeader` | string | `""` | Header name to indicate trust status (e.g., "X-Is-Trusted") |
 
 #### ProcessHeaders Configuration
@@ -123,7 +134,8 @@ Each header in `processHeaders` is an object with:
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `headerName` | string | required | Name of the header to check for IP addresses |
-| `depth` | integer | `-1` | IP extraction depth: `-1` = leftmost, `0` = rightmost, `1` = second from right, etc. |
+| `depth` | integer | `-1` | IP extraction depth: `-1` = leftmost, `0` = rightmost, `1` = second from right, etc. Ignored with `RightmostUntrusted` |
+| `strategy` | string | `Depth` | `Depth`: the IP at the position given by `depth`. `RightmostUntrusted`: from the right, the first IP that is not in `trustedIPs`. Requires `trustAll: false` |
 
 **Default processHeaders:**
 ```yaml
@@ -185,10 +197,9 @@ The plugin processes requests in the following order:
    - Gets header value (or `req.RemoteAddr` for synthetic `clientAddress` header)
    - Splits comma-separated IP addresses
    - Cleans each IP (removes whitespace and port numbers)
-   - Validates IP address format
-   - Applies depth logic to select the appropriate IP
+   - Applies the header's `strategy` to select the appropriate IP
 4. **Apply depth logic**: 
-   - `depth: -1` = Leftmost IP (original client)
+   - `depth: -1` = Leftmost IP (can be forged by the client)
    - `depth: 0` = Rightmost IP (last proxy)
    - `depth: 1` = Second from right, etc.
    - If depth is out of bounds, skip to next header
@@ -361,8 +372,12 @@ http:
           headerName: "X-Real-IP"
           processHeaders:
             - headerName: "X-Forwarded-For"
-              depth: -1              # Leftmost IP (original client)
+              strategy: RightmostUntrusted   # The ALB appends the client IP at the right
+            - headerName: "clientAddress"
           forceOverwrite: true
+          trustAll: false
+          trustedIPs:
+            - "10.0.0.0/16"          # Subnets of the ALB (example)
 ```
 
 ### Behind NGINX Proxy
@@ -446,7 +461,7 @@ http:
           headerName: "X-Real-IP"
           processHeaders:
             - headerName: "X-Forwarded-For"
-              depth: -1
+              strategy: RightmostUntrusted
             - headerName: "clientAddress"  # Fallback for untrusted sources
               depth: -1
           forceOverwrite: true
@@ -526,14 +541,18 @@ http:
         realip:
           enabled: true
           headerName: "X-Real-IP"
-          processHeaders: ["X-Forwarded-For"]
+          processHeaders:
+            - headerName: "X-Forwarded-For"
+              depth: -1
     
     realip-disabled:
       plugin:
         realip:
           enabled: false
           headerName: "X-Real-IP"
-          processHeaders: ["X-Forwarded-For"]
+          processHeaders:
+            - headerName: "X-Forwarded-For"
+              depth: -1
 
   routers:
     api:
@@ -549,13 +568,11 @@ http:
 
 ### Header Validation
 
-The plugin performs the following validations:
-
-- **IP Address Format**: Uses Go's `net.ParseIP()` for robust IP validation
-- **IPv4 and IPv6 Support**: Handles both IPv4 and IPv6 addresses correctly
-- **Port Removal**: Automatically strips port numbers using `net.SplitHostPort()`
+- **IPv4 and IPv6 Support**: Handles both IPv4 and IPv6 addresses
+- **Port Removal**: Strips port numbers using `net.SplitHostPort()`
 - **Whitespace Handling**: Trims whitespace from IP addresses
-- **Invalid IP Skipping**: Skips malformed IP addresses and continues to the next
+- **IP Address Format**: `RightmostUntrusted` only returns valid IP addresses, and `rewriteRemoteAddr` only writes valid ones.
+  The `Depth` strategy does **not** validate: it copies the selected value as it is
 
 ## 🔍 Troubleshooting
 

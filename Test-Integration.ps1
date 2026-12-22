@@ -374,6 +374,44 @@ try {
         $testResults += @{ Test = "ClientAddress Synthetic"; Status = "FAILED" }
     }
     
+    # Tests 11+: recommended setup, realip on the entrypoint (8081 = trusted peer, 8082 = untrusted peer)
+    $entrypointCases = @(
+        @{ Name = "RightmostUntrusted ignores forged XFF"; Url = "http://localhost:8081/"
+           Headers = @{ "X-Forwarded-For" = "1.1.1.1, 203.0.113.7, 198.51.100.20" }; Match = "X-Real-Ip: 203\.0\.113\.7\s" },
+        @{ Name = "True-Client-IP has priority"; Url = "http://localhost:8081/"
+           Headers = @{ "True-Client-IP" = "203.0.113.9"; "X-Forwarded-For" = "203.0.113.7" }; Match = "X-Real-Ip: 203\.0\.113\.9\s" },
+        @{ Name = "Forged X-Real-IP is overwritten"; Url = "http://localhost:8081/"
+           Headers = @{ "X-Real-IP" = "1.1.1.1"; "X-Forwarded-For" = "203.0.113.7" }; Match = "X-Real-Ip: 203\.0\.113\.7\s" },
+        @{ Name = "Alias X_Real_Ip is deleted"; Url = "http://localhost:8081/"
+           Headers = @{ "X_Real_Ip" = "1.1.1.1" }; NotMatch = "X_Real_Ip" },
+        @{ Name = "Untrusted peer cannot use headers"; Url = "http://localhost:8082/"
+           Headers = @{ "True-Client-IP" = "203.0.113.9"; "X-Forwarded-For" = "203.0.113.7" }; NotMatch = "X-Real-Ip: 203\." },
+        @{ Name = "ipAllowList sees the client"; Url = "http://localhost:8081/allowlist"
+           Headers = @{ "X-Forwarded-For" = "203.0.113.7" }; Status = 200 },
+        @{ Name = "ipAllowList rejects another client"; Url = "http://localhost:8081/allowlist"
+           Headers = @{ "X-Forwarded-For" = "203.0.113.7, 192.0.2.1" }; Status = 403 },
+        @{ Name = "ipAllowList cannot be bypassed"; Url = "http://localhost:8082/allowlist"
+           Headers = @{ "True-Client-IP" = "203.0.113.7"; "X-Forwarded-For" = "203.0.113.7" }; Status = 403 }
+    )
+    foreach ($case in $entrypointCases) {
+        $status = "FAILED"
+        try {
+            $response = Invoke-WebRequest -Uri $case.Url -Headers $case.Headers -TimeoutSec 10 -SkipHttpErrorCheck
+            $expectedStatus = if ($case.Status) { $case.Status } else { 200 }
+            if ($response.StatusCode -eq $expectedStatus -and
+                (-not $case.Match -or $response.Content -match $case.Match) -and
+                (-not $case.NotMatch -or $response.Content -notmatch $case.NotMatch)) {
+                $status = "PASSED"
+            } else {
+                Write-Host "HTTP $($response.StatusCode): $($response.Content)" -ForegroundColor Yellow
+            }
+        }
+        catch {
+            Write-Host $_.Exception.Message -ForegroundColor Yellow
+        }
+        $testResults += @{ Test = $case.Name; Status = $status }
+    }
+
     # Summary
     Write-Step "Integration Test Results:" "Info"
     $passedTests = ($testResults | Where-Object { $_.Status -eq "PASSED" }).Count

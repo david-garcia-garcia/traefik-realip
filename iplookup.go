@@ -14,24 +14,28 @@ type radixNode struct {
 }
 
 // ipRadixTree provides fast O(log k) IP block lookups where k is the IP bit length (32 for IPv4, 128 for IPv6)
+// IPv4 and IPv6 have separate roots: with a shared one, 2a02:26f0::/32 would also match 42.2.38.240 (same first 32 bits).
 type ipRadixTree struct {
-	root *radixNode
+	root4 *radixNode
+	root6 *radixNode
 }
 
 // newIPRadixTree creates a new empty radix tree
 func newIPRadixTree() *ipRadixTree {
 	return &ipRadixTree{
-		root: &radixNode{},
+		root4: &radixNode{},
+		root6: &radixNode{},
 	}
 }
 
 // insert adds a CIDR block to the radix tree
 func (tree *ipRadixTree) insert(cidr *net.IPNet) {
 	ip := cidr.IP
-	prefixLen, _ := cidr.Mask.Size()
+	prefixLen, maskBits := cidr.Mask.Size()
 
 	// Determine if this is IPv4 or IPv6
 	isIPv4 := ip.To4() != nil
+	current := tree.root6
 	var bitStart int
 
 	if isIPv4 {
@@ -39,12 +43,15 @@ func (tree *ipRadixTree) insert(cidr *net.IPNet) {
 		// IPv4-mapped IPv6 has IPv4 bits at positions 96-127
 		ip = ip.To4().To16()
 		bitStart = 96 // IPv4 starts at bit 96 in IPv4-mapped IPv6
+		current = tree.root4
+		if maskBits == 128 {
+			// IPv4-mapped CIDR (::ffff:10.0.0.0/104): the prefix counts the 96 mapping bits
+			prefixLen -= 96
+		}
 	} else {
 		// For IPv6, use as-is
 		bitStart = 0
 	}
-
-	current := tree.root
 
 	// Walk through each bit of the IP up to the prefix length
 	for i := 0; i < prefixLen; i++ {
@@ -81,6 +88,7 @@ func (tree *ipRadixTree) insert(cidr *net.IPNet) {
 func (tree *ipRadixTree) contains(ip net.IP) (bool, int) {
 	// Determine if this is IPv4 or IPv6
 	isIPv4 := ip.To4() != nil
+	current := tree.root6
 	var bitStart, maxPrefixLen int
 
 	if isIPv4 {
@@ -88,13 +96,13 @@ func (tree *ipRadixTree) contains(ip net.IP) (bool, int) {
 		ip = ip.To4().To16()
 		bitStart = 96     // IPv4 starts at bit 96 in IPv4-mapped IPv6
 		maxPrefixLen = 32 // IPv4 addresses have max 32-bit prefixes
+		current = tree.root4
 	} else {
 		// For IPv6, use as-is
 		bitStart = 0
 		maxPrefixLen = 128 // IPv6 addresses have max 128-bit prefixes
 	}
 
-	current := tree.root
 	longestMatch := 0
 	found := false
 
