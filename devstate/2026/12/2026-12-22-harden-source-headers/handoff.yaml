@@ -3,6 +3,7 @@ jobName: 2026-12-22-harden-source-headers
 issueHost: local
 issueRef: none
 prHost: github
+ciHost: github
 repoSlug: traefik-realip
 destBranch: master
 localTests: none
@@ -10,4 +11,6 @@ requirement: requirement.md
 comments: none
 explore: none
 change: none
-pr: none
+pr: { id: 12, url: https://github.com/david-garcia-garcia/traefik-realip/pull/12 }
+qualify: qualified
+src: 834c342009bd3d53
