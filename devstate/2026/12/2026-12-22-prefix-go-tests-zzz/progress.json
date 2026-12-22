@@ -1,0 +1,47 @@
+{
+  "issueKey": "2026-12-22-prefix-go-tests-zzz",
+  "jobName": "2026-12-22-prefix-go-tests-zzz",
+  "startedAt": "2026-12-22T08:31:58.250Z",
+  "phases": {
+    "prepare": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:33:06.219Z"
+    },
+    "explore": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:37:54.969Z"
+    },
+    "propose": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:37:55.097Z"
+    },
+    "implement": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:37:55.223Z"
+    },
+    "codereview": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:37:55.350Z"
+    },
+    "devdocsimpact": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:37:55.513Z"
+    },
+    "archive": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:37:55.645Z"
+    },
+    "pullrequest": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T08:37:55.775Z"
+    }
+  }
+}
