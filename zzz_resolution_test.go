@@ -1,7 +1,9 @@
 package traefik_realip
 
 import (
+	"net"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -12,7 +14,7 @@ type resolutionCase struct {
 	headers     http.Header
 	clientIP    string
 	remoteAddr  string
-	diagnostics string
+	diagnostics string // without the peer
 }
 
 func runResolutionCases(t *testing.T, tests []resolutionCase) {
@@ -29,8 +31,11 @@ func runResolutionCases(t *testing.T, tests []resolutionCase) {
 			if received.RemoteAddr != tt.remoteAddr {
 				t.Errorf("RemoteAddr = %q, want %q", received.RemoteAddr, tt.remoteAddr)
 			}
-			if got := received.Header.Values("X-Real-IP-Diagnostics"); len(got) != 1 || got[0] != tt.diagnostics {
-				t.Errorf("X-Real-IP-Diagnostics = %q, want %q", got, tt.diagnostics)
+			peer, _, _ := net.SplitHostPort(tt.peer)
+			peer, _, _ = strings.Cut(peer, "%")
+			want := tt.diagnostics + ", peer=" + peer
+			if got := received.Header.Values("X-Real-IP-Diagnostics"); len(got) != 1 || got[0] != want {
+				t.Errorf("X-Real-IP-Diagnostics = %q, want %q", got, want)
 			}
 		})
 	}
@@ -151,7 +156,7 @@ func TestRejectDirect(t *testing.T) {
 		if got := logged.Header.Get("X-Real-IP"); got != "203.0.113.7" {
 			t.Errorf("X-Real-IP in the log = %q, want the address of the connection", got)
 		}
-		if got := logged.Header.Get("X-Real-IP-Diagnostics"); got != "source=direct, ip=connection, action=rejected" {
+		if got := logged.Header.Get("X-Real-IP-Diagnostics"); got != "source=direct, ip=connection, action=rejected, peer=203.0.113.7" {
 			t.Errorf("X-Real-IP-Diagnostics in the log = %q", got)
 		}
 	}

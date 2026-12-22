@@ -349,7 +349,7 @@ try {
            Headers = @{ "CF-Connecting-IP" = "203.0.113.7" }; Match = "X-Real-Ip: (10|172|192)\."; NotMatch = "X-Real-Ip: 203\." },
         @{ Name = "Forged diagnostics are overwritten"; Url = "http://localhost:8083/"
            Headers = @{ "CF-Connecting-IP" = "203.0.113.7"; "X-Real-IP-Diagnostics" = "source=forged" }
-           Match = "X-Real-Ip-Diagnostics: source=cloudflare, ip=CF-Connecting-IP\s"; NotMatch = "forged" },
+           Match = "X-Real-Ip-Diagnostics: source=cloudflare, ip=CF-Connecting-IP, peer=(10|172|192)\."; NotMatch = "forged" },
         # Only the CDN is accepted (8085 = the peer is not in its ranges)
         @{ Name = "Direct traffic is rejected"; Url = "http://localhost:8085/"
            Headers = @{ "True-Client-IP" = "203.0.113.7" }; Status = 470; NotMatch = "X-Real-Ip" }
@@ -415,7 +415,7 @@ try {
     $logEntries = @(Get-Content "./logs/access.log" | Where-Object { $_ -match "/$id" } | ForEach-Object { $_ | ConvertFrom-Json })
     foreach ($case in $logCases) {
         $status = "FAILED"
-        $entry = $logEntries | Where-Object { $_.RequestPort -eq $case.Port -and $_.'request_X-Real-Ip-Diagnostics' -eq $case.Diagnostics }
+        $entry = $logEntries | Where-Object { $_.RequestPort -eq $case.Port -and $_.'request_X-Real-Ip-Diagnostics' -match "^$($case.Diagnostics), peer=(10|172|192)\.[\d.]+$" }
         if (@($entry).Count -eq 1 -and $entry.DownstreamStatus -eq $case.Status -and $entry.'request_X-Real-Ip' -match $case.ClientIP) {
             $status = "PASSED"
         } else {

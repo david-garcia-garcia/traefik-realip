@@ -234,6 +234,7 @@ func parseTrustedIPs(entries []string) ([]string, error) {
 // decision is the client IP of a request and how it was chosen.
 type decision struct {
 	clientIP string
+	peer     string // address of the connection
 	source   string // SourceConfig.Name, or directSource
 	header   string // header that gave clientIP, or empty when it is the address of the connection
 	rejected bool
@@ -242,17 +243,20 @@ type decision struct {
 // diagnostics describes the decision as "key=value" pairs separated by ", ". Keys can be added, but the meaning of
 // the existing ones cannot change. It must never contain text sent by the client.
 func (d decision) diagnostics() string {
+	value := "source=" + d.source
 	if d.header != "" {
-		return "source=" + d.source + ", ip=" + d.header
-	}
-	value := "source=" + d.source + ", ip=connection"
-	if d.source != directSource {
-		value += ", reason=no-valid-header"
+		value += ", ip=" + d.header
+	} else {
+		value += ", ip=connection"
+		if d.source != directSource {
+			value += ", reason=no-valid-header"
+		}
 	}
 	if d.rejected {
 		value += ", action=rejected"
 	}
-	return value
+	// The only place where it is left after rewriteRemoteAddr.
+	return value + ", peer=" + d.peer
 }
 
 // ServeHTTP implements the http.Handler interface.
@@ -293,12 +297,12 @@ func (p *Plugin) resolve(req *http.Request) decision {
 		// through one proxy send the header of the other.
 		for _, header := range src.headers {
 			if ip := rightmostUntrusted(req.Header.Values(header), src.trustedIPs); ip != "" {
-				return decision{clientIP: ip, source: src.name, header: header}
+				return decision{clientIP: ip, peer: peer, source: src.name, header: header}
 			}
 		}
-		return decision{clientIP: peer, source: src.name}
+		return decision{clientIP: peer, peer: peer, source: src.name}
 	}
-	return decision{clientIP: peer, source: directSource, rejected: !p.allowDirect}
+	return decision{clientIP: peer, peer: peer, source: directSource, rejected: !p.allowDirect}
 }
 
 // rewriteRemoteAddr replaces req.RemoteAddr with clientIP, unless it is already the peer. The client's source port

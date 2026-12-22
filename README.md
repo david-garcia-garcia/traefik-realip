@@ -211,10 +211,13 @@ The result always replaces whatever the visitor sent in `clientIPHeader` and `di
 
 | Value | Meaning |
 |---|---|
-| `source=akamai, ip=True-Client-IP` | The connection came from the `akamai` source, and the IP from that header |
-| `source=akamai, ip=connection, reason=no-valid-header` | It came from `akamai`, but without a valid header |
-| `source=direct, ip=connection` | It came from no source |
-| `source=direct, ip=connection, action=rejected` | The same, and `allowDirect: false` rejected it |
+| `source=akamai, ip=True-Client-IP, peer=198.51.100.20` | The connection came from the `akamai` source, and the IP from that header |
+| `source=akamai, ip=connection, reason=no-valid-header, peer=198.51.100.20` | It came from `akamai`, but without a valid header |
+| `source=direct, ip=connection, peer=203.0.113.7` | It came from no source |
+| `source=direct, ip=connection, action=rejected, peer=203.0.113.7` | The same, and `allowDirect: false` rejected it |
+
+`peer` is always the address of the connection, which cannot be forged. With `rewriteRemoteAddr`, it is how the next middlewares and the backend can still
+know which proxy it was.
 
 To see it in the access log:
 
@@ -233,7 +236,7 @@ accessLog:
   "ClientAddr": "203.0.113.7:51234",
   "DownstreamStatus": 470,
   "request_X-Real-Ip": "203.0.113.7",
-  "request_X-Real-Ip-Diagnostics": "source=direct, ip=connection, action=rejected"
+  "request_X-Real-Ip-Diagnostics": "source=direct, ip=connection, action=rejected, peer=203.0.113.7"
 }
 ```
 

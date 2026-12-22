@@ -1,0 +1,15 @@
+issueKey: 2026-12-22-diagnostics-peer
+jobName: 2026-12-22-diagnostics-peer
+issueHost: local
+issueRef: none
+prHost: github
+ciHost: github
+repoSlug: traefik-realip
+destBranch: master
+localTests: passed
+requirement: requirement.md
+comments: none
+explore: explore.md
+change: add-peer-to-diagnostics
+pr: none
+qualify: qualified
