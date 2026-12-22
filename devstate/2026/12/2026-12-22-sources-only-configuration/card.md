@@ -27,7 +27,7 @@ The plugin writes how it chose each address in a diagnostics header, also when i
 In progress. 0 items remain.
 
 Priority: P2 — the default settings let visitors choose their IP; setting trusted ranges avoids it
-Reviewed head: 9a06cfa
+Reviewed head: 6026ddd
 Owner decision: None.
 
 ## Review scores
@@ -89,7 +89,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 2 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 9a06cfa9f684600678107ddd95c5346ebb316b1c | Card must match the branch you measured |
+| Reviewed head | 6026dddd5a0d879b1ee5255e2e870a8d6362334e | Card must match the branch you measured |
 
 ### Stored data model
 None.
