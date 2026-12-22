@@ -11,5 +11,5 @@ requirement: requirement.md
 comments: none
 explore: explore.md
 change: add-peer-to-diagnostics
-pr: none
+pr: { id: 11, url: https://github.com/david-garcia-garcia/traefik-realip/pull/11 }
 qualify: qualified
