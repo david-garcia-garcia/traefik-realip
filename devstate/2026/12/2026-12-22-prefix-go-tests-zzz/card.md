@@ -18,7 +18,7 @@ The three Go test files are renamed with a `zzz_` prefix and their contents are 
 In progress. 0 items remain.
 
 Priority: P3 — tests and internal clarity, with no current user or operator harm
-Reviewed head: 199cadd
+Reviewed head: 7627060
 Owner decision: None.
 
 ## Review scores
@@ -75,7 +75,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 199cadd779090312a48f973264b21fd788159995 | Card must match the branch you measured |
+| Reviewed head | 7627060cdc39803dd60eee57da63f7170136f6b5 | Card must match the branch you measured |
 
 ### Stored data model
 None.
