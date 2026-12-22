@@ -1,7 +1,9 @@
-# Clean the X-Forwarded-* headers in realip
+# Resolve the client IP by source
 
-Give realip coverage for the gaps left when the entrypoint uses `forwardedHeaders.insecure: true` instead of `forwardedHeaders.trustedIPs`, so the trusted ranges live only in the plugin:
+One entrypoint can receive direct traffic, traffic from Akamai (`True-Client-IP`) and traffic from Cloudflare (`CF-Connecting-IP`). Tie each header to the proxies that are allowed to send it, with one list of trusted ranges per source.
 
-- `X-Forwarded-Proto`, `-Host` and `-Port` written by an untrusted client must not get through. They are recalculated.
-- `X-Forwarded-Prefix`, `-Uri`, `-Method` and `X-Forwarded-Tls-Client-Cert` (and `-Info`) written by an untrusted client must not get through.
-- `X-Forwarded-For` is dropped once the client IP is resolved, so the backend only gets the right address.
+- Each `trustedIPs` list can come from its own Kubernetes ConfigMap.
+- The guide covers an entrypoint where Akamai does not send `True-Client-IP`, so `X-Forwarded-For` has to be used.
+- Review the README so that it is easy to understand.
+
+This replaces the first idea for this branch, cleaning the `X-Forwarded-*` headers in the plugin.

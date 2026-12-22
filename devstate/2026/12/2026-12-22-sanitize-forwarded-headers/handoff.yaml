@@ -9,8 +9,8 @@ destBranch: master
 localTests: none
 requirement: requirement.md
 comments: none
-explore: none
-change: none
-pr: none
+explore: explore.md
+change: resolve-client-ip-by-source
+pr: { id: 8, url: https://github.com/david-garcia-garcia/traefik-realip/pull/8 }
 qualify: qualified
-src: 684b8c41437ec6f2
+src: f917fba3d0e8d839
