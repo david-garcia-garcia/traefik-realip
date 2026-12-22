@@ -24,3 +24,8 @@ head: 7d2c0ab30691e3d902c8a9ff28451f86dfb7cd16
 phase: codereview
 verdict: in progress
 head: 427a47d92503ca085dc9a046ed87300b9e2b1a9c
+
+## devdocsimpact (2026-12-22)
+phase: devdocsimpact
+verdict: in progress
+head: 9a06cfa9f684600678107ddd95c5346ebb316b1c
