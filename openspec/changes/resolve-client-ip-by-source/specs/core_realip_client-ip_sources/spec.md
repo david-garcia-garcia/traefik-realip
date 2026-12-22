@@ -25,7 +25,7 @@ The plugin SHALL use the address of the connection as the client IP when no sour
 - **THEN** the client IP is `203.0.113.7`
 
 #### Scenario: Header that is not an address
-- **WHEN** the header of the selected source contains `garbage`
+- **WHEN** the only header of the selected source contains `garbage`
 - **THEN** the client IP is the address of the connection
 
 ### Requirement: Ambiguous configurations do not start

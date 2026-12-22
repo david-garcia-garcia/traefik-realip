@@ -64,8 +64,8 @@ type Config struct {
 // CreateConfig creates the default plugin configuration.
 func CreateConfig() *Config {
 	return &Config{
-		Enabled:    true,
-		HeaderName: "X-Real-IP",
+		Enabled:        true,
+		HeaderName:     "X-Real-IP",
 		ProcessHeaders: defaultProcessHeaders(),
 		ForceOverwrite: true,
 		TrustAll:       true,       // Default: trust all (backward compatibility)
@@ -135,8 +135,14 @@ func New(ctx context.Context, next http.Handler, cfg *Config, name string) (http
 		return nil, fmt.Errorf("%s: trustedIPs cannot be empty when trustAll is false", name)
 	}
 
+	// Before validateResolution, whose errors recommend options that cannot be combined with sources.
+	var sources []source
 	if cfg.Enabled {
-		if err := validateResolution(cfg); err != nil {
+		var err error
+		if sources, err = newSources(cfg); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if err = validateResolution(cfg); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 	}
@@ -145,13 +151,6 @@ func New(ctx context.Context, next http.Handler, cfg *Config, name string) (http
 	trustedIPs, err := newTrustedIPs(trustedCIDRs)
 	if err != nil {
 		return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", name, err)
-	}
-
-	var sources []source
-	if cfg.Enabled {
-		if sources, err = newSources(cfg); err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
 	}
 
 	plugin := &Plugin{
@@ -338,8 +337,10 @@ func (p *Plugin) resolve(req *http.Request) (string, bool) {
 		}
 		// Only the first match is used: reading the headers of another source would let a visitor who comes
 		// through one proxy send the header of the other.
-		if ip := net.ParseIP(p.firstHeaderIP(req, src.processHeaders, src.trustedIPs)); ip != nil {
-			return ip.String(), true
+		for i := range src.processHeaders {
+			if ip := net.ParseIP(p.firstHeaderIP(req, src.processHeaders[i:i+1], src.trustedIPs)); ip != nil {
+				return ip.String(), true
+			}
 		}
 		return peer, true
 	}
@@ -454,6 +455,10 @@ func (p *Plugin) firstHeaderIP(req *http.Request, headers []HeaderConfig, truste
 				continue
 			}
 			headerValue = req.Header.Get(headerConfig.HeaderName)
+			if len(p.sources) > 0 {
+				// A proxy may add its line after one sent by the client, so the rightmost value is in the last line.
+				headerValue = strings.Join(req.Header.Values(headerConfig.HeaderName), ",")
+			}
 		}
 
 		if headerValue == "" {

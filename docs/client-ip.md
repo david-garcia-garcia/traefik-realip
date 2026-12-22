@@ -276,6 +276,7 @@ spec:
             - headerName: CF-Connecting-IP
 ```
 
+- **Name.** On the entrypoint, this `Middleware` is `traefik-realip@kubernetescrd`: namespace, name and provider.
 - **Format.** CIDRs separated by line breaks, spaces or commas, with `#` comments. A CIDR written after a comma inside a
   comment (`# old, 10.0.0.0/8`) is an error, because Traefik splits the text on commas before the plugin sees it.
 - **A bad update takes the entrypoint down.** If a ConfigMap or a key is missing, a list is empty, or a CIDR is invalid, the middleware cannot be

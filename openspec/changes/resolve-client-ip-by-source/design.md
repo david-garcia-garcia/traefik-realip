@@ -15,7 +15,7 @@
 - Select the source once, from the address of the connection. Chained instances would compare the second list with the resolved client.
 - The first matching source wins when ranges overlap.
 - `RightmostUntrusted` skips only the ranges of the selected source. A visitor with an address of another CDN is a visitor.
-- The address of the connection is always the fallback, and a value that is not an IP address leads to that fallback.
+- The address of the connection is always the fallback, and a header without a valid IP address is skipped.
 - Fail at startup when `sources` is mixed with the options it replaces.
 
 ## Risks / Trade-offs

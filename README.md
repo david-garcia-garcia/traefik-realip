@@ -113,6 +113,8 @@ http:
 | Anywhere else | The address of the connection. Every header is ignored |
 
 Traefik does not touch those two headers, so the entrypoint needs no `forwardedHeaders` settings and the ranges live only here.
+The CDN must connect to Traefik over HTTPS: without those settings, Traefik also ignores the `X-Forwarded-Proto` and `X-Forwarded-Host` of the CDN.
+See [what this setup requires](docs/client-ip.md#recommended-setup).
 
 ### Only X-Forwarded-For
 
@@ -127,6 +129,7 @@ entryPoints:
       trustedIPs:
         - "198.51.100.0/24"
     http:
+      aliasHeadersStrategy: delete
       middlewares:
         - realip@file
 ```
@@ -182,7 +185,7 @@ If two sources contain the same address, the first one is used.
 |---|---|
 | `headerName` | Header to read. `clientAddress` is a special name for the address of the connection |
 | `strategy` | `Depth` (default): the address at a fixed position. `RightmostUntrusted`: from the right, the first address that is not in `trustedIPs` |
-| `depth` | Position for `Depth`: `0` is the rightmost, `1` the second from the right, `-1` the leftmost. The default is `0` in `sources`, and `-1` in the default list |
+| `depth` | Position for `Depth`: `0` is the rightmost, `1` the second from the right, `-1` the leftmost. The default is `0` in `sources`. [Without `sources`](#without-sources), always write it |
 
 With `X-Forwarded-For: 1.1.1.1, 203.0.113.7, 198.51.100.20`, where the client wrote the first address and the last one is a trusted proxy:
 
@@ -213,11 +216,12 @@ http:
             - headerName: clientAddress
 ```
 
-**Always end `processHeaders` with `clientAddress`.** It is what direct traffic uses. It also stops the search:
-the default list is `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`, `clientAddress`, all with `depth: -1`, and Traefik
-only replaces as many entries as you write. The rest of the default list stays after yours.
+- **Always end `processHeaders` with `clientAddress`.** It is what direct traffic uses. Without it, direct traffic gets an empty header.
+- **Always write `strategy` or `depth`.** An omitted `depth` is `-1`, the address that the client can forge, in the first four entries.
+- **In older versions of Traefik (v3.5.0, for example), a short list keeps the last entries of the default one**, which is `X-Forwarded-For`,
+  `X-Real-IP`, `CF-Connecting-IP`, `clientAddress`. Ending with `clientAddress` also avoids that, because later entries are never reached.
 
-`sources` has neither problem.
+None of this applies to `sources`.
 
 ## How the IP is chosen
 
@@ -226,13 +230,14 @@ only replaces as many entries as you write. The rest of the default list stays a
 3. If it does not, every header is ignored and the address of the connection is the client.
 4. The result is written in `headerName` and, with `rewriteRemoteAddr`, in `RemoteAddr`.
 
-With `sources`, a missing or invalid address always gives the address of the connection. Without `sources`, that only happens if
+With `sources`, a value that is not an IP address is skipped, and the address of the connection is used when no header is left. Without `sources`, that only happens if
 `clientAddress` is in the list, and the `Depth` strategy copies the value without checking that it is an IP address.
 
 ## Checks before production
 
 - [ ] The plugin is the first middleware of every public entrypoint, and backends are only reachable through Traefik.
 - [ ] `trustAll` is `false`.
+- [ ] The entrypoint has `aliasHeadersStrategy: delete`. Some backends read `X_Real_IP` as if it were `X-Real-IP`. [Details](docs/client-ip.md#header-aliases).
 - [ ] The CDN **overwrites** its header when the visitor sends it. In Akamai, disable *Allow Clients To Set True Client IP Header*.
 - [ ] The connection to Traefik is made by the CDN itself. An HTTP load balancer in between hides which CDN it was.
 - [ ] If anyone could point their own CDN account at your server, authenticate the CDN with mTLS or a secret header. Its ranges are shared by all its customers.

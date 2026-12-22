@@ -1,14 +1,14 @@
-# Default `processHeaders` mix with the user's list
+# User `processHeaders` inherit from the default list
 
 IssueKey: 2026-12-22-sanitize-forwarded-headers
 Size: large
 Action: note
 
 ## Why this follow-up
-Traefik decodes the plugin settings over `CreateConfig`, which returns four default headers. A shorter user list replaces only the first entries. With `processHeaders: [True-Client-IP]`, the plugin also reads `X-Real-IP` and `CF-Connecting-IP`.
+Traefik decodes the plugin settings over `CreateConfig`, which returns four default headers with `depth: -1`. A user entry without `depth` inherits `-1`, the leftmost address, which the client can forge. Older Traefik versions (v3.5.0) also keep the default entries after a shorter user list. v3.8.3 cuts the list.
 
 ## Why it was not taken
-Returning no defaults changes the result for installations that rely on the leftover entries, and changes the default `depth` from `-1` to `0`. That needs its own release note.
+Returning no defaults changes the address chosen in installations that omit `depth`. That needs its own release note.
 
 ## Risks
-A client can send one of the leftover headers through a trusted proxy that does not remove it. Ending the list with `clientAddress` avoids it, because later entries are never reached.
+Until then, a list without `depth` or `strategy` trusts a value written by the client. `sources` is not affected.

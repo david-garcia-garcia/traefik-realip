@@ -10,7 +10,7 @@
 - Outside facts used: Traefik v3.8.3 source.
   - `loadConfigMapValues` replaces ConfigMap references at any depth, including inside lists.
   - The entrypoint without `forwardedHeaders` settings deletes `X-Forwarded-*` and `X-Real-Ip`. It leaves `True-Client-IP` and `CF-Connecting-IP`.
-  - Plugin settings are decoded over the defaults. A `processHeaders` list shorter than the default one keeps the remaining default entries.
+  - Plugin settings are decoded over the defaults. An entry without `depth` inherits `-1`. Older Traefik versions (v3.5.0) also keep the default entries after a shorter list; v3.8.3 does not.
 
 ## Decisions
 - Chosen: `sources`, resolved once from the address of the connection.
@@ -30,7 +30,7 @@
   Rank: additive asked — only affects configurations that set `sources`; `requirement.md` Desired "Only that source's headers are read"
   Decision: assumed — it does not start. Ignoring those options would hide a mistake.
   By: explore
-- Q: Should the default `processHeaders` stop mixing with the user's list?
+- Q: Should user entries stop inheriting from the default `processHeaders`'s list?
   Rank: additive incidental — nothing changes here; no line of `requirement.md` asks for it
   Decision: assumed — not in this change, because it would alter existing installations. `sources` has no defaults, so it is not affected. Documented and noted as debt.
   By: explore

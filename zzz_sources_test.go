@@ -40,6 +40,8 @@ func TestSources(t *testing.T) {
 	}
 	xffConfig := mixedConfig()
 	xffConfig.Sources[0].ProcessHeaders = []HeaderConfig{{HeaderName: "X-Forwarded-For", Strategy: StrategyRightmostUntrusted}}
+	fallbackConfig := mixedConfig()
+	fallbackConfig.Sources[0].ProcessHeaders = append(fallbackConfig.Sources[0].ProcessHeaders, xffConfig.Sources[0].ProcessHeaders...)
 	overlapConfig := mixedConfig()
 	overlapConfig.Sources[1].TrustedIPs = []string{"0.0.0.0/0"}
 
@@ -59,6 +61,8 @@ func TestSources(t *testing.T) {
 		{"source without its header", mixedConfig(), akamaiPeer, headers("", "1.1.1.1"), "198.51.100.10", akamaiPeer},
 		{"header that is not an address", mixedConfig(), akamaiPeer, headers("garbage", ""), "198.51.100.10", akamaiPeer},
 		{"X-Forwarded-For skips only its own source", xffConfig, akamaiPeer, http.Header{"X-Forwarded-For": {"1.1.1.1, " + cloudflareClient + ", 198.51.100.20"}}, cloudflareClient, cloudflareClient + ":0"},
+		{"repeated header uses the last line", mixedConfig(), akamaiPeer, http.Header{"True-Client-Ip": {"1.1.1.1", "203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0"},
+		{"invalid header moves on to the next one", fallbackConfig, akamaiPeer, http.Header{"True-Client-Ip": {"unknown"}, "X-Forwarded-For": {"1.1.1.1, 203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0"},
 		{"the first source wins when ranges overlap", overlapConfig, akamaiPeer, headers("203.0.113.7", "1.1.1.1"), "203.0.113.7", "203.0.113.7:0"},
 	}
 	for _, tt := range tests {
@@ -96,7 +100,7 @@ func TestSourcesValidation(t *testing.T) {
 		change func(*Config)
 		want   string
 	}{
-		"trustAll":               {func(c *Config) { c.TrustAll, c.RewriteRemoteAddr = true, false }, "trustAll"},
+		"trustAll":               {func(c *Config) { c.TrustAll = true }, "sources requires trustAll: false"},
 		"leftover trustedIPs":    {func(c *Config) { c.TrustedIPs = []string{"10.0.0.0/8"} }, "trustedIPs cannot be combined"},
 		"leftover headers":       {func(c *Config) { c.ProcessHeaders = c.ProcessHeaders[:1] }, "processHeaders cannot be combined"},
 		"source without ranges":  {func(c *Config) { c.Sources[1].TrustedIPs = []string{"# empty\n"} }, `sources[1] "cloudflare": trustedIPs`},
