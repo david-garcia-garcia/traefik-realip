@@ -59,3 +59,11 @@ build/
 
 # Test artifacts
 testdata/output/
+
+
+# Local development files
+apm_modules/
+apm.yml
+apm.lock.yaml
+.agents/
+.cursor/
