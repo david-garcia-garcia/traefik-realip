@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: e82164a
+Reviewed head: 86c4525
 Owner decision: None.
 
 ## Review scores
@@ -66,7 +66,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | e82164afa8a3d3f11c1b616f8f172c661b5dd553 | Card must match the branch you measured |
+| Reviewed head | 86c45259b02ffa4e5f9c52ef49fd6797f406b438 | Card must match the branch you measured |
 
 ### Stored data model
 None.

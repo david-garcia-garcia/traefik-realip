@@ -10,7 +10,7 @@ localTests: none
 requirement: requirement.md
 comments: none
 explore: explore.md
-change: none
+change: prefix-go-test-files
 pr: { id: 5, url: https://github.com/david-garcia-garcia/traefik-realip/pull/5 }
 qualify: qualified
 src: 44667a2a163c4831
