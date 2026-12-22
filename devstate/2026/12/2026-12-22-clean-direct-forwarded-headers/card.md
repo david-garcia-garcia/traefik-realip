@@ -25,7 +25,7 @@ Router rules, traces and requests without a router still see the forged headers,
 In progress. 0 items remain.
 
 Priority: P3 — ranges must be kept in two places; the second list still works
-Reviewed head: 0c954fa
+Reviewed head: 575f63f
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -87,7 +87,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 0c954fa80089a6c7003fd68337cd8e2f0c9b5089 | Card must match the branch you measured |
+| Reviewed head | 575f63f16e97d8027c49c54c43eae74632eedb7a | Card must match the branch you measured |
 
 ### Stored data model
 None.
