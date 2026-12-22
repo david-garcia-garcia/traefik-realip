@@ -17,7 +17,7 @@ Not yet.
 In progress. 1 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: 43bc94f
+Reviewed head: 6d62993
 Owner decision: None.
 
 ## Review scores
@@ -69,7 +69,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 1 added / 0 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 43bc94fcb0b835f433bf840fc49f5fb030cc7a9a | Card must match the branch you measured |
+| Reviewed head | 6d629937494402fb1e0b412572cb04ae17678b64 | Card must match the branch you measured |
 
 ### Stored data model
 None.
