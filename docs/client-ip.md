@@ -182,7 +182,8 @@ and if that address belongs to the other CDN, it believes the forged header.
 For example, Akamai when the property does not send `True-Client-IP`. The header can be used, but **only from the right**: the proxy adds
 the address it saw at the end, and everything before it was written by someone else.
 
-Traefik deletes `X-Forwarded-For` before the plugin runs unless the entrypoint trusts the proxy. The ranges are therefore needed twice:
+Traefik deletes `X-Forwarded-For` before the plugin runs unless the entrypoint trusts the connection. `insecure: true` lets it through, and the plugin
+decides who to believe, so the ranges stay in one place:
 
 ```yaml
 # Static configuration
@@ -190,8 +191,7 @@ entryPoints:
   akamai:
     address: ":8443"
     forwardedHeaders:
-      trustedIPs:
-        - "198.51.100.0/24"
+      insecure: true                   # only safe with realip as the first middleware
     http:
       aliasHeadersStrategy: delete
       middlewares:
@@ -218,14 +218,31 @@ http:
 - **Do not mix it with properties that do send `True-Client-IP`.** They share the same ranges, so the plugin cannot tell them apart. Use another
   entrypoint, or read `X-Forwarded-For` for all of them.
 - **Reject direct traffic** with `allowDirect: false` if this entrypoint only receives requests from the CDN.
-- **Keep both lists equal.** If the entrypoint list is out of date, Traefik deletes the header and the client IP is the one of the proxy.
 - **The list must cover every server the proxy adds to the header.** If `X-Real-Ip` shows addresses of the CDN, ranges are missing.
 - The backend still receives the part of `X-Forwarded-For` written by the visitor. Read `X-Real-Ip` instead.
 
-If you can, ask for the CDN to send its own header. It removes the second list.
+If you can, ask for the CDN to send its own header. Then the entrypoint does not need `insecure`.
 
-Do not replace the entrypoint list with `forwardedHeaders.insecure: true`. It would let anyone forge `X-Forwarded-Proto`, `X-Forwarded-Host` and
-`X-Forwarded-Tls-Client-Cert`. A middleware cannot fully undo that, because router rules and traces read the headers before it runs.
+### What `insecure` leaves uncovered
+
+On a connection that matches no source, the plugin does what Traefik would do without `insecure`: it deletes the `X-Forwarded-*` headers that Traefik
+manages, `X-Forwarded-Tls-Client-Cert` included, and calculates `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port` from the connection.
+
+These parts of Traefik run before the plugin, so they still see forged values. They do not reach the backend:
+
+- Router rules that read an `X-Forwarded-*` header. `Host()` is not affected, because it uses the real host.
+- Traces, `ClientHost` in the access log, and requests that match no router (404).
+
+And there are some conditions:
+
+- **The plugin is on the entrypoint, and first.** Any router that skips it receives forged headers. If another middleware runs before, the headers
+  it adds are deleted too, such as the `X-Forwarded-Prefix` of `stripPrefix`.
+- **Every proxy that sends `X-Forwarded-*` is in a source.** This includes internal load balancers. Otherwise it counts as direct traffic and loses them.
+- **The headers of a source are not cleaned.** As with `forwardedHeaders.trustedIPs`, a visitor who comes through the CDN can send any `X-Forwarded-*`
+  that the CDN does not overwrite. Use `insecure` only if you need to receive one of those headers. The [recommended setup](#recommended-setup) does not.
+
+`forwardedHeaders.trustedIPs` with the ranges of the proxy also works, and covers the first list. In exchange, the ranges are in two places, and changing them
+needs a restart.
 
 ## Kubernetes: ranges in a ConfigMap
 
@@ -280,7 +297,6 @@ spec:
   comment (`# old, 10.0.0.0/8`) is an error, because Traefik splits the text on commas before the plugin sees it.
 - **A bad update takes the entrypoint down.** If a ConfigMap or a key is missing, a list is empty, or a CIDR is invalid, the middleware cannot be
   built. Every router that uses it stops being served, direct traffic included. Validate the list before writing it.
-- **The entrypoint list cannot use this.** `forwardedHeaders.trustedIPs` is static configuration: changing it needs a restart.
 
 ## Notes for each CDN
 
@@ -335,7 +351,7 @@ http:
             depth: 0      # 0 = req.RemoteAddr. An empty "ipStrategy: {}" is an error in the file provider
 ```
 
-The plugin does not modify `X-Forwarded-For`. If the entrypoint has `forwardedHeaders.trustedIPs`, the backend still receives the part written by the client.
+The plugin does not modify the `X-Forwarded-For` of a source. If the entrypoint has `insecure: true` or `trustedIPs`, the backend still receives the part written by the client.
 
 ## What `rewriteRemoteAddr` changes
 
@@ -345,7 +361,7 @@ which is why Traefik's native middlewares work without an `ipStrategy`.
 - The port becomes `0` (`203.0.113.7:0`), because the client's real port is not known. If the client is connected directly, nothing changes.
 - Middlewares that use `ipStrategy.depth` (greater than 0) or `excludedIPs` keep reading `X-Forwarded-For`. Remove those options.
 - Traefik adds `RemoteAddr` to the `X-Forwarded-For` it sends to the backend. With the rewrite, it adds the client instead of the CDN.
-  If the entrypoint trusts the CDN, `1.1.1.1, 203.0.113.7` becomes `1.1.1.1, 203.0.113.7, 203.0.113.7`. A backend that counts positions from the right needs a review.
+  If Traefik lets the header of the CDN through, `1.1.1.1, 203.0.113.7` becomes `1.1.1.1, 203.0.113.7, 203.0.113.7`. A backend that counts positions from the right needs a review.
 - After the rewrite, no later component can know which CDN server made the connection. In the access log it is still in `ClientAddr`.
 
 ## What this plugin cannot fix
@@ -371,7 +387,7 @@ Entrypoint middlewares run **after** the router has been chosen, not before. The
 
 - [ ] The plugin is the first middleware of every public entrypoint.
 - [ ] Each source contains only proxies you control or use. Avoid whole private ranges if clients can connect from them.
-- [ ] The entrypoint has no `forwardedHeaders`, or the same list if you need `X-Forwarded-For`.
+- [ ] The entrypoint has no `forwardedHeaders`, or `insecure: true` if you need `X-Forwarded-For`, and then no router can skip the plugin.
 - [ ] `allowDirect: false` on the entrypoints that should only receive CDN traffic.
 - [ ] `aliasHeadersStrategy: delete` on the entrypoint.
 - [ ] Backends are not reachable without going through Traefik.

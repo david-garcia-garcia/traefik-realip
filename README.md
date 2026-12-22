@@ -113,12 +113,12 @@ http:
 | Anywhere else | The address of the connection. Every header is ignored. You can also [reject it](#only-the-cdn) |
 
 Traefik does not touch those two headers, so the entrypoint needs no `forwardedHeaders` settings and the ranges live only here.
-The CDN must connect to Traefik over HTTPS: without those settings, Traefik also ignores the `X-Forwarded-Proto` and `X-Forwarded-Host` of the CDN.
+Without those settings, the CDN must connect to Traefik over HTTPS: Traefik ignores the `X-Forwarded-Proto` and `X-Forwarded-Host` of the CDN.
 See [what this setup requires](docs/client-ip.md#recommended-setup).
 
 ### Only X-Forwarded-For
 
-Traefik deletes `X-Forwarded-For` unless the entrypoint trusts the proxy, so the ranges are needed in two places:
+Traefik deletes `X-Forwarded-For` before the plugin can read it. `insecure: true` turns that off, and the plugin decides who to believe instead:
 
 ```yaml
 # Static configuration
@@ -126,8 +126,7 @@ entryPoints:
   websecure:
     address: ":443"
     forwardedHeaders:
-      trustedIPs:
-        - "198.51.100.0/24"
+      insecure: true     # only safe with realip as the first middleware
     http:
       aliasHeadersStrategy: delete
       middlewares:
@@ -149,6 +148,9 @@ http:
               headers:
                 - X-Forwarded-For
 ```
+
+Connections that match no source lose the `X-Forwarded-*` headers they bring, as they would without `insecure`. The ranges are only in the plugin, so they can
+change without restarting Traefik. [What `insecure` leaves uncovered](docs/client-ip.md#what-insecure-leaves-uncovered).
 
 The plugin reads the header from the right and skips the addresses in `trustedIPs`, so what the visitor writes on the left is never used.
 [Why the leftmost address is wrong](docs/client-ip.md#why-the-leftmost-ip-is-wrong).
@@ -199,6 +201,7 @@ If two sources contain the same address, the first one is used.
    A header without a valid address is skipped.
 3. If no header is left, the client is the address of the connection.
 4. If no source contains the connection, it is direct traffic: every header is ignored, and the client is the address of the connection. With `allowDirect: false`, it is rejected.
+   The `X-Forwarded-*` headers that Traefik manages are deleted, and `Proto`, `Host` and `Port` are calculated again from the connection.
 
 The result always replaces whatever the visitor sent in `clientIPHeader` and `diagnosticsHeader`.
 
@@ -240,6 +243,7 @@ Requests that match no router (404) never reach the plugin: in their log entries
 ## Checks before production
 
 - [ ] The plugin is the first middleware of every public entrypoint, and backends are only reachable through Traefik.
+- [ ] Entrypoints with `forwardedHeaders.insecure: true` always have the plugin. Without it, anyone can forge `X-Forwarded-*`.
 - [ ] Entrypoints that should only receive CDN traffic have `allowDirect: false`.
 - [ ] The entrypoint has `aliasHeadersStrategy: delete`. Some backends read `X_Real_IP` as if it were `X-Real-IP`. [Details](docs/client-ip.md#header-aliases).
 - [ ] The CDN **overwrites** its header when the visitor sends it. In Akamai, disable *Allow Clients To Set True Client IP Header*.
@@ -261,7 +265,7 @@ Start with the [diagnostics header](#diagnostics) in the access log.
 | Symptom | Diagnostics | Likely cause |
 |---|---|---|
 | The IP belongs to the CDN | `source=direct` | Its ranges are out of date |
-| The IP belongs to the CDN | `reason=no-valid-header` | The CDN does not send the configured header. With `X-Forwarded-For`, the entrypoint does not trust the proxy and Traefik deletes it. See [Only X-Forwarded-For](#only-x-forwarded-for) |
+| The IP belongs to the CDN | `reason=no-valid-header` | The CDN does not send the configured header. With `X-Forwarded-For`, Traefik deletes it because the entrypoint does not have `insecure: true`. See [Only X-Forwarded-For](#only-x-forwarded-for) |
 | Visitors are rejected | `action=rejected` | They do not come through the CDN, or its ranges are out of date |
 | Routers stopped working after a change | None | The configuration is not valid. The Traefik log has the reason |
 | `rateLimit` or `ipAllowList` still use the CDN | Correct | `rewriteRemoteAddr` is not set, or the middleware has an `ipStrategy`. Remove it |

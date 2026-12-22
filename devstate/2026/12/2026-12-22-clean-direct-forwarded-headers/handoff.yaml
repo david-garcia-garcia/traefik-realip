@@ -1,0 +1,15 @@
+issueKey: 2026-12-22-clean-direct-forwarded-headers
+jobName: 2026-12-22-clean-direct-forwarded-headers
+issueHost: local
+issueRef: none
+prHost: github
+ciHost: github
+repoSlug: traefik-realip
+destBranch: master
+localTests: passed
+requirement: requirement.md
+comments: none
+explore: explore.md
+change: reset-direct-forwarded-headers
+pr: { id: 10, url: https://github.com/david-garcia-garcia/traefik-realip/pull/10 }
+qualify: qualified

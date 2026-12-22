@@ -373,6 +373,29 @@ try {
         $testResults += @{ Test = $case.Name; Status = $status }
     }
 
+    # With forwardedHeaders.insecure (8082), a direct visitor must leave the same headers in the backend as on an
+    # entrypoint where Traefik itself deletes them (8084). X-Forwarded-Scheme is corrected instead of deleted.
+    $forged = @{ "Host" = "app.example.com" }
+    @("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Method", "X-Forwarded-Port", "X-Forwarded-Prefix", "X-Forwarded-Proto",
+      "X-Forwarded-Scheme", "X-Forwarded-Server", "X-Forwarded-Tls-Client-Cert", "X-Forwarded-Tls-Client-Cert-Info", "X-Forwarded-Uri",
+      "X-Real-IP", "X_Forwarded_Proto", "X_Forwarded_Server", "X_Real_IP") | ForEach-Object { $forged[$_] = "forged" }
+    $received = foreach ($port in 8082, 8084) {
+        $content = (Invoke-WebRequest -Uri "http://localhost:$port/" -Headers $forged -TimeoutSec 10 -SkipHttpErrorCheck).Content
+        , @($content -split "`r?`n" | Where-Object { $_ -match "^X[-_]" -and $_ -ne "X-Forwarded-Scheme: http" } | Sort-Object)
+    }
+    $same = ($received[0] -join "`n") -eq ($received[1] -join "`n")
+    if ($same -and $received[0].Count -ge 6 -and ($received[0] -join "`n") -notmatch "forged") {
+        $testResults += @{ Test = "Forged X-Forwarded-* are reset"; Status = "PASSED" }
+    } else {
+        Write-Host "insecure:`n$($received[0] -join "`n")`nreference:`n$($received[1] -join "`n")" -ForegroundColor Yellow
+        $testResults += @{ Test = "Forged X-Forwarded-* are reset"; Status = "FAILED" }
+    }
+
+    $content = (Invoke-WebRequest -Uri "https://localhost:8086/" -SkipCertificateCheck -TimeoutSec 10 -SkipHttpErrorCheck -Headers @{
+        "Host" = "app.example.com"; "X-Forwarded-Proto" = "http"; "X-Forwarded-Port" = "80" }).Content
+    $status = if ($content -match "X-Forwarded-Proto: https\s" -and $content -match "X-Forwarded-Port: 443\s") { "PASSED" } else { Write-Host $content; "FAILED" }
+    $testResults += @{ Test = "X-Forwarded-Proto of a TLS connection"; Status = $status }
+
     # The access log says how the client IP was chosen, also for the requests that realip rejects
     $id = [System.Guid]::NewGuid().ToString().Substring(0, 8)
     $logCases = @(

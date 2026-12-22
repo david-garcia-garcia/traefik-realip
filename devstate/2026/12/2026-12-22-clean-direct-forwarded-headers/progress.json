@@ -1,0 +1,47 @@
+{
+  "issueKey": "2026-12-22-clean-direct-forwarded-headers",
+  "jobName": "2026-12-22-clean-direct-forwarded-headers",
+  "startedAt": "2026-12-22T11:16:32.967Z",
+  "phases": {
+    "prepare": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:19:09.851Z"
+    },
+    "explore": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:19:16.693Z"
+    },
+    "propose": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:19:23.416Z"
+    },
+    "implement": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:19:30.281Z"
+    },
+    "codereview": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:19:37.244Z"
+    },
+    "devdocsimpact": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:19:44.429Z"
+    },
+    "archive": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:19:52.802Z"
+    },
+    "pullrequest": {
+      "work": true,
+      "card": true,
+      "at": "2026-12-22T11:21:36.516Z"
+    }
+  }
+}
