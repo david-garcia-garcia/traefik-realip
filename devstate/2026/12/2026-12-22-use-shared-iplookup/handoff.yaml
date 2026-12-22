@@ -6,11 +6,11 @@ prHost: github
 ciHost: github
 repoSlug: traefik-realip
 destBranch: master
-localTests: none
+localTests: passed
 requirement: requirement.md
 comments: none
-explore: none
-change: none
-pr: none
+explore: explore.md
+change: use-shared-iplookup
+pr: { id: 6, url: https://github.com/david-garcia-garcia/traefik-realip/pull/6 }
 qualify: qualified
 src: f356d2be29ecc5b0
