@@ -1,13 +1,22 @@
 
 services:
   traefik:
-    image: traefik:v3.0
+    image: traefik:v3.8.3
     container_name: traefik-realip-test
     command:
       - --api.insecure=true
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --entrypoints.web.address=:80
+      # Recommended setup: realip runs on the entrypoint. The peer of the tests is the Docker gateway, so
+      # "edge" trusts the private ranges (the CDN in this simulation) and "direct" does not trust the peer.
+      - --entrypoints.edge.address=:8081
+      - --entrypoints.edge.forwardedheaders.trustedips=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      - --entrypoints.edge.http.aliasheadersstrategy=delete
+      - --entrypoints.edge.http.middlewares=realip-edge@docker
+      - --entrypoints.direct.address=:8082
+      - --entrypoints.direct.http.aliasheadersstrategy=delete
+      - --entrypoints.direct.http.middlewares=realip-direct@docker
       - --log.level=DEBUG
       - --experimental.localPlugins.realip.moduleName=github.com/david-garcia-garcia/traefik-realip
       - --accesslog=true
@@ -22,6 +31,8 @@ services:
     ports:
       - "8080:8080"  # Traefik dashboard
       - "80:80"      # HTTP
+      - "8081:8081"  # HTTP, trusted peer (CDN simulation)
+      - "8082:8082"  # HTTP, untrusted peer
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - .:/plugins-local/src/github.com/david-garcia-garcia/traefik-realip:ro
@@ -101,6 +112,38 @@ services:
       - "traefik.http.middlewares.realip-fallback.plugin.realip.processHeaders[0].headerName=clientAddress"
       - "traefik.http.middlewares.realip-fallback.plugin.realip.processHeaders[0].depth=-1"
       - "traefik.http.middlewares.realip-fallback.plugin.realip.forceOverwrite=true"
+    networks:
+      - traefik-net
+
+  # Recommended setup: realip on the entrypoint, nothing to configure on the routers
+  whoami-entrypoint:
+    image: traefik/whoami
+    container_name: whoami-entrypoint-test
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.entrypoint.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.entrypoint.entrypoints=edge,direct"
+      # Native middleware without ipStrategy: it reads the rewritten req.RemoteAddr
+      - "traefik.http.routers.allowlist.rule=PathPrefix(`/allowlist`)"
+      - "traefik.http.routers.allowlist.entrypoints=edge,direct"
+      - "traefik.http.routers.allowlist.middlewares=only-client"
+      - "traefik.http.middlewares.only-client.ipallowlist.sourcerange=203.0.113.0/24"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[0].headerName=True-Client-IP"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[0].depth=0"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[1].headerName=X-Forwarded-For"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[1].strategy=RightmostUntrusted"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[2].headerName=clientAddress"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.trustAll=false"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,198.51.100.0/24"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.rewriteRemoteAddr=true"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[0].headerName=True-Client-IP"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[0].depth=0"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[1].headerName=X-Forwarded-For"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[1].strategy=RightmostUntrusted"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[2].headerName=clientAddress"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.trustAll=false"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.rewriteRemoteAddr=true"
     networks:
       - traefik-net
 
