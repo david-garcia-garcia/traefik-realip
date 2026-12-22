@@ -120,6 +120,8 @@ func TestValidation(t *testing.T) {
 		"invalid client header":     {func(c *Config) { c.ClientIPHeader = "X-Real-IP " }, "clientIPHeader"},
 		"invalid diagnostics":       {func(c *Config) { c.DiagnosticsHeader = "a,b" }, "diagnosticsHeader"},
 		"same header twice":         {func(c *Config) { c.DiagnosticsHeader = "x-real-ip" }, "cannot be the same header"},
+		"same header, variant":      {func(c *Config) { c.DiagnosticsHeader = "X_Real_IP" }, "cannot be the same header"},
+		"diagnostics as an address": {func(c *Config) { c.ClientIPHeader, c.DiagnosticsHeader = "X-Client-IP", "X-Real-IP" }, "diagnosticsHeader cannot be"},
 		"status code too low":       {func(c *Config) { c.RejectStatusCode = 399 }, "rejectStatusCode"},
 		"status code too high":      {func(c *Config) { c.RejectStatusCode = 600 }, "rejectStatusCode"},
 		"unnamed source":            {func(c *Config) { c.Sources[0].Name = "" }, `sources[0] "": name`},

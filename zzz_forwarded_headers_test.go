@@ -132,6 +132,15 @@ func TestForwardedHeadersBySource(t *testing.T) {
 		check(t, keeping, want)
 	})
 
+	t.Run("the header that gave the IP loses its forged part", func(t *testing.T) {
+		for _, values := range [][]string{{"1.1.1.1", "203.0.113.7"}, {"1.1.1.1, 203.0.113.7"}} {
+			received, _, _ := serve(t, cfg, akamaiPeer, http.Header{"True-Client-Ip": values})
+			if got := received.Header["True-Client-Ip"]; !reflect.DeepEqual(got, []string{"203.0.113.7"}) {
+				t.Errorf("True-Client-IP = %q, want only the client", got)
+			}
+		}
+	})
+
 	t.Run("source without a valid header", func(t *testing.T) {
 		received, _, _ := serve(t, cfg, akamaiPeer, http.Header{"True-Client-Ip": {"garbage"}})
 		if got, ok := received.Header["True-Client-Ip"]; ok {

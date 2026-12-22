@@ -20,11 +20,15 @@ The plugin SHALL delete the forwarded headers that Traefik manages, and SHALL ca
 - **THEN** the next handler receives `X-Forwarded-For: 203.0.113.7`
 
 ### Requirement: Backends receive no address header from an unknown origin
-The plugin SHALL delete the headers of all the sources, except the one that gave the client IP. It SHALL delete the variants of these headers, of the forwarded headers and of the headers it writes. A variant has another character where the header has a dash.
+The plugin SHALL delete the headers of all the sources, except the one that gave the client IP, where it SHALL leave only that address. It SHALL delete the variants of these headers, of the forwarded headers and of the headers it writes. A variant has another character where the header has a dash.
 
 #### Scenario: Header of a CDN on direct traffic
 - **WHEN** a direct request arrives with `True-Client-IP: 1.1.1.1`, a header of a source
 - **THEN** the next handler does not receive that header
+
+#### Scenario: Forged part of the source header
+- **WHEN** a source sends `True-Client-IP: 1.1.1.1, 203.0.113.7`
+- **THEN** the next handler receives `True-Client-IP: 203.0.113.7`
 
 #### Scenario: Variant of the client IP header
 - **WHEN** a request arrives with `X_Real_IP: 1.1.1.1` or `X.Real.IP: 1.1.1.1`

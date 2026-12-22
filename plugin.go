@@ -171,8 +171,11 @@ func validateOutput(cfg *Config) error {
 	if cfg.DiagnosticsHeader != "" && !isToken(cfg.DiagnosticsHeader) {
 		return fmt.Errorf("diagnosticsHeader %q is not a valid header name", cfg.DiagnosticsHeader)
 	}
-	if strings.EqualFold(cfg.ClientIPHeader, cfg.DiagnosticsHeader) {
+	if plainName(cfg.ClientIPHeader) == plainName(cfg.DiagnosticsHeader) {
 		return fmt.Errorf("clientIPHeader and diagnosticsHeader cannot be the same header")
+	}
+	if forwardedHeaders[plainName(cfg.DiagnosticsHeader)] {
+		return fmt.Errorf("diagnosticsHeader cannot be %q, backends read an address or a protocol there", cfg.DiagnosticsHeader)
 	}
 	if cfg.RejectStatusCode < 400 || cfg.RejectStatusCode > 599 {
 		return fmt.Errorf("rejectStatusCode %d must be between 400 and 599", cfg.RejectStatusCode)
@@ -203,7 +206,7 @@ func sharedSources(configs []SourceConfig) ([]source, error) {
 // newSources validates the sources and prepares their lookups.
 func newSources(configs []SourceConfig) ([]source, error) {
 	if len(configs) == 0 {
-		// Traefik ignores unknown options, so this is also what a configuration written for an older version gets.
+		// Older versions had no sources, so the error names their options.
 		return nil, fmt.Errorf("sources cannot be empty. trustAll, trustedIPs, processHeaders, depth, strategy, "+
 			"clientAddress, headerName, trustedHeader and forceOverwrite no longer exist, see %s", upgradeURL)
 	}

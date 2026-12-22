@@ -34,7 +34,7 @@ func plainName(name string) string {
 }
 
 // cleanHeaders deletes everything that the visitor could have forged and a backend could believe: the headers of the
-// sources, except the one that gave the client IP, and the forwarded headers, except the ones that the source keeps.
+// sources, except the one that gave the client IP, which is reduced to that address, and the forwarded headers, except the ones that the source keeps.
 // The basic forwarded headers are then calculated from the connection, as Traefik does on an entrypoint that trusts
 // nobody. That makes forwardedHeaders.insecure safe.
 func (p *Plugin) cleanHeaders(req *http.Request, result decision) {
@@ -57,6 +57,11 @@ func (p *Plugin) cleanHeaders(req *http.Request, result decision) {
 		case plain == "X-Forwarded-Server" && name != plain:
 			delete(req.Header, name)
 		}
+	}
+
+	// A proxy may add its value to the one that the visitor sent.
+	if _, ok := req.Header[used]; ok && !forwardedHeaders[used] {
+		req.Header.Set(used, result.clientIP)
 	}
 
 	// What is still there was kept on purpose.

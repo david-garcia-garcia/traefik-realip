@@ -217,7 +217,7 @@ If two sources contain the same address, the one with the most specific range is
 Then it cleans the request, so that the backend only receives headers that it can believe:
 
 - `clientIPHeader`, `diagnosticsHeader` and `X-Real-IP` are always overwritten.
-- The headers of the sources are deleted, except the one that gave the IP.
+- The headers of the sources are deleted, except the one that gave the IP, where only that IP is left.
 - The `X-Forwarded-*` headers that Traefik manages are deleted, except those in `keepForwardedHeaders`. `Proto`, `Host` and `Port` are calculated again from the connection.
 - Names that a backend may confuse with these ones, such as `X_Real_IP`, are deleted.
 
@@ -263,7 +263,7 @@ Requests that match no router (404) never reach the plugin: in their log entries
 
 ## Checks before production
 
-- [ ] The plugin is the first middleware of every public entrypoint, and backends are only reachable through Traefik.
+- [ ] The plugin is the first middleware of every public entrypoint, only once for each request, and backends are only reachable through Traefik.
 - [ ] Entrypoints with `forwardedHeaders.insecure: true` always have the plugin. Without it, anyone can forge `X-Forwarded-*`.
 - [ ] Entrypoints that should only receive CDN traffic have `allowDirect: false`.
 - [ ] The entrypoint has `aliasHeadersStrategy: delete`. The plugin deletes the variants of its own headers, but not those of others, such as `X_Auth_User`. [Details](docs/client-ip.md#header-aliases).
@@ -291,7 +291,8 @@ Start with the [diagnostics header](#diagnostics) in the access log.
 | Visitors are rejected | `reason=no-valid-header, action=rejected` | The CDN does not send the configured header, and its source has `requireHeader` |
 | The backend creates `http://` links, or redirects forever | Correct | TLS ends in the load balancer. Add `X-Forwarded-Proto` to its `keepForwardedHeaders` |
 | Routers stopped working after a change | None | The configuration is not valid. The Traefik log has the reason |
-| `rateLimit` or `ipAllowList` still use the CDN | Correct | `rewriteRemoteAddr` is not set, or the middleware has an `ipStrategy`. Remove it |
+| `rateLimit` or `ipAllowList` still use the CDN | Correct | `rewriteRemoteAddr` is not set |
+| `rateLimit` counts all the visitors together, or `ipAllowList` rejects everyone | Correct | The middleware has `ipStrategy.depth` or `excludedIPs`, which read `X-Forwarded-For`. Remove them |
 | `ClientHost` in the access log is not the client | Correct | It is calculated before the plugin runs. Use `request_X-Real-Ip` instead |
 
 ## Upgrading
@@ -301,6 +302,8 @@ Start with the [diagnostics header](#diagnostics) in the access log.
 - **The `X-Forwarded-*` headers of a source no longer reach the backend.** If TLS ends in your load balancer, add `X-Forwarded-Proto` to the
   `keepForwardedHeaders` of its source. Do the same with any other that your backend needs, but only if the proxy always overwrites it.
 - **The backend only receives the source header that gave the IP.** If it read another one, such as `CF-Connecting-IP` on direct traffic, it must read `X-Real-IP`.
+- **With `rewriteRemoteAddr`, middlewares no longer find `X-Forwarded-For`.** Remove `ipStrategy.depth` and `ipStrategy.excludedIPs` from `rateLimit`,
+  `ipAllowList` and others: with them, every visitor looks the same. Without those options they use the client IP.
 - **An option that does not exist is an error.** Before, Traefik ignored it. The routers that use the plugin stop being served, and the Traefik log names the option.
 - **The most specific range selects the source**, instead of the first one. The same range in two sources is an error.
 

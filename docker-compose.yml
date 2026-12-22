@@ -36,7 +36,7 @@ services:
       - --entrypoints.lb.address=:8087
       - --entrypoints.lb.forwardedheaders.insecure=true
       - --entrypoints.lb.http.middlewares=realip-lb@docker
-      # Its only router has a misspelled option, so it must not be served
+      # Its routers have a misspelled option, so they must not be served
       - --entrypoints.typo.address=:8088
       - --log.level=DEBUG
       - --experimental.localPlugins.realip.moduleName=github.com/david-garcia-garcia/traefik-realip
@@ -166,6 +166,12 @@ services:
       - "traefik.http.routers.typo.rule=PathPrefix(`/`)"
       - "traefik.http.routers.typo.entrypoints=typo"
       - "traefik.http.routers.typo.middlewares=realip-typo"
+      - "traefik.http.routers.typo-source.rule=Path(`/source`)"
+      - "traefik.http.routers.typo-source.entrypoints=typo"
+      - "traefik.http.routers.typo-source.middlewares=realip-typo-source"
+      - "traefik.http.middlewares.realip-typo-source.plugin.realip.sources[0].name=akamai"
+      - "traefik.http.middlewares.realip-typo-source.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-typo-source.plugin.realip.sources[0].requireHeaders=true"
       - "traefik.http.middlewares.realip-typo.plugin.realip.allowDirects=false"
       - "traefik.http.middlewares.realip-typo.plugin.realip.sources[0].name=akamai"
       - "traefik.http.middlewares.realip-typo.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"

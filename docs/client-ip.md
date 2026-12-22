@@ -332,7 +332,7 @@ not that it came through *your* account. If that matters, also authenticate the 
 
 ### CloudFront
 
-- **`CloudFront-Viewer-Address`** has the address and the port of the visitor. The plugin removes the port. CloudFront only sends it if an
+- **`CloudFront-Viewer-Address`** has the address and the port of the visitor. The plugin removes the port, also from the header that the backend receives. CloudFront only sends it if an
   [origin request policy](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/adding-cloudfront-headers.html) adds it.
 
 ### Cloudflare
@@ -392,7 +392,9 @@ It is optional. Without it, `RemoteAddr` is still the proxy, and each consumer h
 With the rewrite:
 
 - The port becomes `0` (`203.0.113.7:0`), because the client's real port is not known. If the client is connected directly, nothing changes.
-- Middlewares that use `ipStrategy.depth` (greater than 0) or `excludedIPs` keep reading `X-Forwarded-For`. Remove those options.
+- Middlewares that use `ipStrategy.depth` (greater than 0) or `excludedIPs` read `X-Forwarded-For`, which the plugin deletes. They find no address, so remove those options.
+- With `forwardedHeaders.notAppendXForwardedFor`, Traefik does not add the client to `X-Forwarded-For`, so the backend does not receive that header.
+- A second instance of the plugin on a router would see the client as direct traffic. Use only one for each request.
 - Traefik adds `RemoteAddr` to the `X-Forwarded-For` it sends to the backend. With the rewrite, the backend receives
   only the client. Without it, the backend receives `client, proxy`.
 - After the rewrite, `RemoteAddr` no longer says which CDN server made the connection. It is in the `peer` of the diagnostics header, and in `ClientAddr` in the access log.

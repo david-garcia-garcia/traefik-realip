@@ -369,7 +369,8 @@ try {
         @{ Name = "X-Forwarded-For without X-Real-IP"; Url = "http://localhost:8087/"
            Headers = @{ "X-Forwarded-For" = "203.0.113.7" }; Match = "X-Real-Ip: 203\.0\.113\.7\s[\s\S]*source=lb, ip=X-Forwarded-For" },
         @{ Name = "Required header is missing"; Url = "http://localhost:8087/"; Headers = @{}; Status = 403 },
-        @{ Name = "Misspelled option is not served"; Url = "http://localhost:8088/"; Headers = @{}; Status = 404 }
+        @{ Name = "Misspelled option is not served"; Url = "http://localhost:8088/"; Headers = @{}; Status = 404 },
+        @{ Name = "Misspelled source option is not served"; Url = "http://localhost:8088/source"; Headers = @{}; Status = 404 }
     )
     foreach ($case in $entrypointCases) {
         $status = "FAILED"
