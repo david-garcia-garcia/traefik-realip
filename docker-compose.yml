@@ -32,6 +32,12 @@ services:
       - --entrypoints.directtls.forwardedheaders.insecure=true
       - --entrypoints.directtls.http.tls=true
       - --entrypoints.directtls.http.middlewares=realip-direct@docker
+      # A load balancer that ends TLS and sends X-Real-IP or X-Forwarded-For
+      - --entrypoints.lb.address=:8087
+      - --entrypoints.lb.forwardedheaders.insecure=true
+      - --entrypoints.lb.http.middlewares=realip-lb@docker
+      # Its routers have a misspelled option, so they must not be served
+      - --entrypoints.typo.address=:8088
       - --log.level=DEBUG
       - --experimental.localPlugins.realip.moduleName=github.com/david-garcia-garcia/traefik-realip
       - --accesslog=true
@@ -52,6 +58,8 @@ services:
       - "8084:8084"  # HTTP, several sources, peer in none
       - "8085:8085"  # HTTP, direct traffic rejected
       - "8086:8086"  # HTTPS, untrusted peer
+      - "8087:8087"  # HTTP, load balancer that must send its header
+      - "8088:8088"  # HTTP, invalid configuration
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - .:/plugins-local/src/github.com/david-garcia-garcia/traefik-realip:ro
@@ -113,7 +121,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.entrypoint.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.entrypoint.entrypoints=edge,direct,mixed,mixeddirect,cdnonly,directtls"
+      - "traefik.http.routers.entrypoint.entrypoints=edge,direct,mixed,mixeddirect,cdnonly,directtls,lb"
       # Native middleware without ipStrategy: it reads the rewritten req.RemoteAddr
       - "traefik.http.routers.allowlist.rule=PathPrefix(`/allowlist`)"
       - "traefik.http.routers.allowlist.entrypoints=edge,direct,mixed,mixeddirect,cdnonly,directtls"
@@ -147,6 +155,27 @@ services:
       - "traefik.http.middlewares.realip-cdnonly.plugin.realip.sources[0].name=akamai"
       - "traefik.http.middlewares.realip-cdnonly.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
       - "traefik.http.middlewares.realip-cdnonly.plugin.realip.sources[0].headers=True-Client-IP"
+      # The wide range is first, and the most specific one must win
+      - "traefik.http.middlewares.realip-lb.plugin.realip.sources[0].name=internal"
+      - "traefik.http.middlewares.realip-lb.plugin.realip.sources[0].trustedIPs=0.0.0.0/0"
+      - "traefik.http.middlewares.realip-lb.plugin.realip.sources[1].name=lb"
+      - "traefik.http.middlewares.realip-lb.plugin.realip.sources[1].trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      - "traefik.http.middlewares.realip-lb.plugin.realip.sources[1].headers=X-Real-IP,X-Forwarded-For"
+      - "traefik.http.middlewares.realip-lb.plugin.realip.sources[1].requireHeader=true"
+      - "traefik.http.middlewares.realip-lb.plugin.realip.sources[1].keepForwardedHeaders=X-Forwarded-Proto"
+      - "traefik.http.routers.typo.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.typo.entrypoints=typo"
+      - "traefik.http.routers.typo.middlewares=realip-typo"
+      - "traefik.http.routers.typo-source.rule=Path(`/source`)"
+      - "traefik.http.routers.typo-source.entrypoints=typo"
+      - "traefik.http.routers.typo-source.middlewares=realip-typo-source"
+      - "traefik.http.middlewares.realip-typo-source.plugin.realip.sources[0].name=akamai"
+      - "traefik.http.middlewares.realip-typo-source.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-typo-source.plugin.realip.sources[0].requireHeaders=true"
+      - "traefik.http.middlewares.realip-typo.plugin.realip.allowDirects=false"
+      - "traefik.http.middlewares.realip-typo.plugin.realip.sources[0].name=akamai"
+      - "traefik.http.middlewares.realip-typo.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-typo.plugin.realip.sources[0].headers=True-Client-IP"
     networks:
       - traefik-net
 

@@ -2,6 +2,7 @@ package traefik_realip
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -119,6 +120,8 @@ func TestValidation(t *testing.T) {
 		"invalid client header":     {func(c *Config) { c.ClientIPHeader = "X-Real-IP " }, "clientIPHeader"},
 		"invalid diagnostics":       {func(c *Config) { c.DiagnosticsHeader = "a,b" }, "diagnosticsHeader"},
 		"same header twice":         {func(c *Config) { c.DiagnosticsHeader = "x-real-ip" }, "cannot be the same header"},
+		"same header, variant":      {func(c *Config) { c.DiagnosticsHeader = "X_Real_IP" }, "cannot be the same header"},
+		"diagnostics as an address": {func(c *Config) { c.ClientIPHeader, c.DiagnosticsHeader = "X-Client-IP", "X-Real-IP" }, "diagnosticsHeader cannot be"},
 		"status code too low":       {func(c *Config) { c.RejectStatusCode = 399 }, "rejectStatusCode"},
 		"status code too high":      {func(c *Config) { c.RejectStatusCode = 600 }, "rejectStatusCode"},
 		"unnamed source":            {func(c *Config) { c.Sources[0].Name = "" }, `sources[0] "": name`},
@@ -127,7 +130,12 @@ func TestValidation(t *testing.T) {
 		"repeated name":             {func(c *Config) { c.Sources[1].Name = "akamai" }, `sources[1] "akamai": name is reserved or already used`},
 		"source without ranges":     {func(c *Config) { c.Sources[1].TrustedIPs = []string{"# empty\n"} }, `sources[1] "cloudflare": trustedIPs`},
 		"source, invalid range":     {func(c *Config) { c.Sources[0].TrustedIPs = []string{"198.51.100.0/99"} }, `sources[0] "akamai"`},
-		"source without headers":    {func(c *Config) { c.Sources[0].Headers = nil }, `sources[0] "akamai": headers`},
+		"required without headers":  {func(c *Config) { c.Sources[0].Headers, c.Sources[0].RequireHeader = nil, true }, "requireHeader needs headers"},
+		"unknown options":           {func(c *Config) { c.Unknown = map[string]interface{}{"b": 1, "allowDirects": false} }, "unknown options: allowDirects, b."},
+		"unknown source option":     {func(c *Config) { c.Sources[1].Unknown = map[string]interface{}{"trustedIP": ""} }, `sources[1] "cloudflare": unknown options: trustedIP.`},
+		"same range twice":          {func(c *Config) { c.Sources[1].TrustedIPs = []string{"198.51.100.9/24"} }, `198.51.100.0/24 is already in the source "akamai"`},
+		"kept header, not managed":  {func(c *Config) { c.Sources[0].KeepForwardedHeaders = []string{"X-Forwarded-User"} }, "keepForwardedHeaders cannot contain"},
+		"kept X-Real-IP":            {func(c *Config) { c.Sources[0].KeepForwardedHeaders = []string{"X-Real-IP"} }, "keepForwardedHeaders cannot contain"},
 		"source, unnamed header":    {func(c *Config) { c.Sources[0].Headers = []string{""} }, "not a valid header name"},
 		"source, old clientAddress": {func(c *Config) { c.Sources[0].Headers = []string{"True-Client-IP", "ClientAddress"} }, "remove clientAddress"},
 	}
@@ -140,5 +148,31 @@ func TestValidation(t *testing.T) {
 				t.Errorf("error = %v, want it to contain %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestSharedSources(t *testing.T) {
+	first, err := sharedSources(testConfig().Sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, _ := sharedSources(testConfig().Sources)
+	if &first[0] != &same[0] {
+		t.Error("the same configuration was built twice")
+	}
+	changed := testConfig().Sources
+	changed[0].RequireHeader = true
+	other, _ := sharedSources(changed)
+	if !other[0].requireHeader || first[0].requireHeader {
+		t.Error("two configurations share their sources")
+	}
+	for i := 0; i < 3*maxPreparedSources; i++ {
+		changed[0].TrustedIPs = []string{net.IPv4(10, 0, 0, byte(i)).String()}
+		if _, err := sharedSources(changed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(preparedSources) > maxPreparedSources {
+		t.Errorf("%d configurations are stored, want %d at most", len(preparedSources), maxPreparedSources)
 	}
 }

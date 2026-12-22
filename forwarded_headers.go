@@ -23,35 +23,71 @@ var forwardedHeaders = map[string]bool{
 	"X-Scheme":                         true,
 }
 
-// resetForwardedHeaders leaves the forwarded headers of a direct request as Traefik does on an entrypoint that trusts
-// nobody: the ones that arrived are deleted, and the basic ones are calculated from the connection. It makes
-// forwardedHeaders.insecure safe for direct traffic. X-Forwarded-For stays empty because Traefik adds
-// req.RemoteAddr to it when it calls the backend.
-func resetForwardedHeaders(req *http.Request, clientIP string) {
+// aliasCharacters are the characters, other than letters, digits and dashes, that a header name can have. Go keeps
+// X_Real_Ip and X.Real.Ip as different headers, but many backends read both as X-Real-Ip.
+var aliasCharacters = strings.NewReplacer("_", "-", ".", "-", "!", "-", "#", "-", "$", "-", "%", "-", "&", "-", "'", "-",
+	"*", "-", "+", "-", "^", "-", "`", "-", "|", "-", "~", "-")
+
+// plainName returns the header that a backend may read when it receives name.
+func plainName(name string) string {
+	return http.CanonicalHeaderKey(aliasCharacters.Replace(name))
+}
+
+// cleanHeaders deletes everything that the visitor could have forged and a backend could believe: the headers of the
+// sources, except the one that gave the client IP, which is reduced to that address, and the forwarded headers, except the ones that the source keeps.
+// The basic forwarded headers are then calculated from the connection, as Traefik does on an entrypoint that trusts
+// nobody. That makes forwardedHeaders.insecure safe.
+func (p *Plugin) cleanHeaders(req *http.Request, result decision) {
 	// Traefik only writes these two with addXForwardedSchemeHeaders, so they are corrected instead of added.
 	_, hasForwardedScheme := req.Header["X-Forwarded-Scheme"]
 	_, hasScheme := req.Header["X-Scheme"]
 
+	used := http.CanonicalHeaderKey(result.header)
 	for name := range req.Header {
-		// Go keeps X_Forwarded_Proto as a different header, but many backends read both as the same one.
-		canonical := http.CanonicalHeaderKey(strings.ReplaceAll(name, "_", "-"))
-		if forwardedHeaders[canonical] || canonical != name && canonical == "X-Forwarded-Server" {
+		plain := plainName(name)
+		switch {
+		case forwardedHeaders[plain]:
+			if name != plain || !result.keep[plain] {
+				delete(req.Header, name)
+			}
+		case p.ownHeaders[plain]:
+			if name != used {
+				delete(req.Header, name)
+			}
+		case plain == "X-Forwarded-Server" && name != plain:
 			delete(req.Header, name)
 		}
 	}
 
-	proto := forwardedProto(req)
-	req.Header.Set("X-Real-Ip", clientIP)
-	req.Header.Set("X-Forwarded-Proto", proto)
-	req.Header.Set("X-Forwarded-Port", forwardedPort(req))
-	if req.Host != "" {
-		req.Header.Set("X-Forwarded-Host", req.Host)
+	// A proxy may add its value to the one that the visitor sent.
+	if _, ok := req.Header[used]; ok && !forwardedHeaders[used] {
+		req.Header.Set(used, result.clientIP)
 	}
+
+	// What is still there was kept on purpose.
+	setMissing(req.Header, "X-Forwarded-Proto", forwardedProto(req))
+	proto := req.Header.Get("X-Forwarded-Proto")
+	setMissing(req.Header, "X-Forwarded-Port", forwardedPort(req, proto))
+	setMissing(req.Header, "X-Forwarded-Host", req.Host)
 	if hasForwardedScheme {
-		req.Header.Set("X-Forwarded-Scheme", proto)
+		setMissing(req.Header, "X-Forwarded-Scheme", proto)
 	}
 	if hasScheme {
-		req.Header.Set("X-Scheme", proto)
+		setMissing(req.Header, "X-Scheme", proto)
+	}
+	req.Header.Set("X-Real-Ip", result.clientIP)
+
+	// Traefik adds req.RemoteAddr to X-Forwarded-For when it calls the backend. The client is only missing there when
+	// req.RemoteAddr is still the proxy.
+	if !p.rewriteRemote && result.clientIP != result.peer {
+		setMissing(req.Header, "X-Forwarded-For", result.clientIP)
+	}
+}
+
+// setMissing writes a header that is not there. An empty value writes nothing.
+func setMissing(headers http.Header, name, value string) {
+	if value != "" && headers.Get(name) == "" {
+		headers.Set(name, value)
 	}
 }
 
@@ -70,12 +106,12 @@ func forwardedProto(req *http.Request) string {
 	}
 }
 
-// forwardedPort returns the port that the client asked for.
-func forwardedPort(req *http.Request) string {
+// forwardedPort returns the port that the client asked for with proto.
+func forwardedPort(req *http.Request, proto string) string {
 	if _, port, err := net.SplitHostPort(req.Host); err == nil && port != "" {
 		return port
 	}
-	if req.TLS != nil {
+	if req.TLS != nil || proto == "https" || proto == "wss" {
 		return "443"
 	}
 	return "80"

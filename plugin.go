@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/david-garcia-garcia/traefik-middleware-utilities/iplookup"
 )
@@ -15,6 +17,12 @@ const (
 	directSource = "direct"
 
 	upgradeURL = "https://github.com/david-garcia-garcia/traefik-realip#upgrading"
+
+	// cloudFrontViewerAddress always has the port of the visitor after the address.
+	cloudFrontViewerAddress = "CloudFront-Viewer-Address"
+
+	// maxPreparedSources limits preparedSources, so that the lists of old configurations do not pile up.
+	maxPreparedSources = 16
 )
 
 // SourceConfig ties headers to the proxies that are allowed to send them.
@@ -22,6 +30,15 @@ type SourceConfig struct {
 	Name       string   `json:"name,omitempty"`       // Identifies the source in the diagnostics header and in errors
 	TrustedIPs []string `json:"trustedIPs,omitempty"` // CIDR blocks of the proxies of this source, see parseTrustedIPs
 	Headers    []string `json:"headers,omitempty"`    // Headers read when the connection comes from TrustedIPs, in order
+
+	// RequireHeader rejects with RejectStatusCode the requests without a valid address in Headers.
+	RequireHeader bool `json:"requireHeader,omitempty"`
+
+	// KeepForwardedHeaders are the X-Forwarded-* headers that these proxies always overwrite. The others are reset.
+	KeepForwardedHeaders []string `json:"keepForwardedHeaders,omitempty"`
+
+	// Unknown receives the options that do not exist. Traefik ignores them, and a misspelled one could be unsafe.
+	Unknown map[string]interface{} `json:"-" mapstructure:",remain"`
 }
 
 // Config defines the plugin configuration.
@@ -41,9 +58,12 @@ type Config struct {
 	AllowDirect      bool `json:"allowDirect,omitempty"`
 	RejectStatusCode int  `json:"rejectStatusCode,omitempty"`
 
-	// Sources are the proxies in front of Traefik. The address of the connection selects the first source that
-	// contains it, and only its headers are read. Any other connection is direct traffic.
+	// Sources are the proxies in front of Traefik. The address of the connection selects the source with the most
+	// specific range that contains it, and only its headers are read. Any other connection is direct traffic.
 	Sources []SourceConfig `json:"sources,omitempty"`
+
+	// Unknown is the same as SourceConfig.Unknown.
+	Unknown map[string]interface{} `json:"-" mapstructure:",remain"`
 }
 
 // CreateConfig creates the default plugin configuration.
@@ -59,10 +79,19 @@ func CreateConfig() *Config {
 
 // source is a SourceConfig ready to use.
 type source struct {
-	name       string
-	trustedIPs *iplookup.Helper
-	headers    []string
+	name          string
+	trustedIPs    *iplookup.Helper
+	headers       []string
+	requireHeader bool
+	keep          map[string]bool // forwarded headers that are not reset
 }
+
+// preparedSources are the sources already built, by the text of their configuration. Traefik calls New once for each
+// router, and large lists are slow to build.
+var (
+	preparedSources      = map[string][]source{}
+	preparedSourcesMutex sync.Mutex
+)
 
 // Plugin holds the plugin instance data.
 type Plugin struct {
@@ -73,6 +102,7 @@ type Plugin struct {
 	allowDirect       bool
 	rejectStatusCode  int
 	sources           []source
+	ownHeaders        map[string]bool // plain names of the headers that the plugin reads or writes
 }
 
 // New creates a new plugin instance.
@@ -87,12 +117,25 @@ func New(_ context.Context, next http.Handler, cfg *Config, name string) (http.H
 		return next, nil
 	}
 
+	if err := checkUnknown(cfg.Unknown); err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
 	if err := validateOutput(cfg); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	sources, err := newSources(cfg.Sources)
+	sources, err := sharedSources(cfg.Sources)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+
+	ownHeaders := map[string]bool{plainName(cfg.ClientIPHeader): true}
+	if cfg.DiagnosticsHeader != "" {
+		ownHeaders[plainName(cfg.DiagnosticsHeader)] = true
+	}
+	for _, src := range sources {
+		for _, header := range src.headers {
+			ownHeaders[plainName(header)] = true
+		}
 	}
 
 	return &Plugin{
@@ -103,7 +146,21 @@ func New(_ context.Context, next http.Handler, cfg *Config, name string) (http.H
 		allowDirect:       cfg.AllowDirect,
 		rejectStatusCode:  cfg.RejectStatusCode,
 		sources:           sources,
+		ownHeaders:        ownHeaders,
 	}, nil
+}
+
+// checkUnknown returns an error that names the options that do not exist.
+func checkUnknown(unknown map[string]interface{}) error {
+	if len(unknown) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(unknown))
+	for name := range unknown {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return fmt.Errorf("unknown options: %s. If they are from an older version, see %s", strings.Join(names, ", "), upgradeURL)
 }
 
 // validateOutput checks the options about what the plugin writes.
@@ -114,8 +171,11 @@ func validateOutput(cfg *Config) error {
 	if cfg.DiagnosticsHeader != "" && !isToken(cfg.DiagnosticsHeader) {
 		return fmt.Errorf("diagnosticsHeader %q is not a valid header name", cfg.DiagnosticsHeader)
 	}
-	if strings.EqualFold(cfg.ClientIPHeader, cfg.DiagnosticsHeader) {
+	if plainName(cfg.ClientIPHeader) == plainName(cfg.DiagnosticsHeader) {
 		return fmt.Errorf("clientIPHeader and diagnosticsHeader cannot be the same header")
+	}
+	if forwardedHeaders[plainName(cfg.DiagnosticsHeader)] {
+		return fmt.Errorf("diagnosticsHeader cannot be %q, backends read an address or a protocol there", cfg.DiagnosticsHeader)
 	}
 	if cfg.RejectStatusCode < 400 || cfg.RejectStatusCode > 599 {
 		return fmt.Errorf("rejectStatusCode %d must be between 400 and 599", cfg.RejectStatusCode)
@@ -123,15 +183,36 @@ func validateOutput(cfg *Config) error {
 	return nil
 }
 
+// sharedSources returns the sources of configs, built only once for all the routers.
+func sharedSources(configs []SourceConfig) ([]source, error) {
+	key := fmt.Sprintf("%#v", configs)
+	preparedSourcesMutex.Lock()
+	defer preparedSourcesMutex.Unlock()
+
+	if sources, ok := preparedSources[key]; ok {
+		return sources, nil
+	}
+	sources, err := newSources(configs)
+	if err != nil {
+		return nil, err
+	}
+	if len(preparedSources) >= maxPreparedSources {
+		preparedSources = map[string][]source{}
+	}
+	preparedSources[key] = sources
+	return sources, nil
+}
+
 // newSources validates the sources and prepares their lookups.
 func newSources(configs []SourceConfig) ([]source, error) {
 	if len(configs) == 0 {
-		// Traefik ignores unknown options, so this is also what a configuration written for an older version gets.
+		// Older versions had no sources, so the error names their options.
 		return nil, fmt.Errorf("sources cannot be empty. trustAll, trustedIPs, processHeaders, depth, strategy, "+
 			"clientAddress, headerName, trustedHeader and forceOverwrite no longer exist, see %s", upgradeURL)
 	}
 
 	names := map[string]bool{directSource: true}
+	owners := map[string]string{} // source of each range
 	sources := make([]source, 0, len(configs))
 	for i, cfg := range configs {
 		label := fmt.Sprintf("sources[%d] %q", i, cfg.Name)
@@ -145,25 +226,40 @@ func newSources(configs []SourceConfig) ([]source, error) {
 		}
 		names[key] = true
 
-		trustedIPs, err := newTrustedIPs(cfg.TrustedIPs)
+		if err := checkUnknown(cfg.Unknown); err != nil {
+			return nil, fmt.Errorf("%s: %w", label, err)
+		}
+		trustedIPs, ranges, err := newTrustedIPs(cfg.TrustedIPs)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", label, err)
+		}
+		for _, cidr := range ranges {
+			if owner, ok := owners[cidr]; ok && owner != cfg.Name {
+				return nil, fmt.Errorf("%s: %s is already in the source %q", label, cidr, owner)
+			}
+			owners[cidr] = cfg.Name
 		}
 		headers, err := parseHeaders(cfg.Headers)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", label, err)
 		}
+		if cfg.RequireHeader && len(headers) == 0 {
+			return nil, fmt.Errorf("%s: requireHeader needs headers", label)
+		}
+		keep, err := parseKeep(cfg.KeepForwardedHeaders)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", label, err)
+		}
 
-		sources = append(sources, source{name: cfg.Name, trustedIPs: trustedIPs, headers: headers})
+		sources = append(sources, source{
+			name: cfg.Name, trustedIPs: trustedIPs, headers: headers, requireHeader: cfg.RequireHeader, keep: keep,
+		})
 	}
 	return sources, nil
 }
 
 // parseHeaders validates the header names of a source. Traefik splits "A, B" on the comma and keeps the space.
 func parseHeaders(entries []string) ([]string, error) {
-	if len(entries) == 0 {
-		return nil, fmt.Errorf("headers cannot be empty")
-	}
 	headers := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		header := strings.TrimSpace(entry)
@@ -179,6 +275,19 @@ func parseHeaders(entries []string) ([]string, error) {
 	return headers, nil
 }
 
+// parseKeep validates the forwarded headers that a source keeps.
+func parseKeep(entries []string) (map[string]bool, error) {
+	keep := map[string]bool{}
+	for _, entry := range entries {
+		header := http.CanonicalHeaderKey(strings.TrimSpace(entry))
+		if !forwardedHeaders[header] || header == "X-Real-Ip" {
+			return nil, fmt.Errorf("keepForwardedHeaders cannot contain %q, only the X-Forwarded-* headers that Traefik manages", entry)
+		}
+		keep[header] = true
+	}
+	return keep, nil
+}
+
 // isToken reports whether s can be written in the diagnostics header without breaking its format.
 func isToken(s string) bool {
 	return s != "" && strings.IndexFunc(s, func(r rune) bool {
@@ -186,25 +295,43 @@ func isToken(s string) bool {
 	}) < 0
 }
 
-// newTrustedIPs returns the lookup for the CIDRs in entries.
-func newTrustedIPs(entries []string) (*iplookup.Helper, error) {
-	cidrs, err := parseTrustedIPs(entries)
+// newTrustedIPs returns the lookup for the ranges in entries, and the ranges in their normal form.
+func newTrustedIPs(entries []string) (*iplookup.Helper, []string, error) {
+	addresses, err := parseTrustedIPs(entries)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse trustedIPs: %w", err)
+		return nil, nil, fmt.Errorf("failed to parse trustedIPs: %w", err)
 	}
-	if len(cidrs) == 0 {
-		return nil, fmt.Errorf("trustedIPs cannot be empty")
+	if len(addresses) == 0 {
+		return nil, nil, fmt.Errorf("trustedIPs cannot be empty")
 	}
 	helper := iplookup.New()
-	for _, cidr := range cidrs {
-		if err := helper.AddCIDR(cidr, ""); err != nil {
-			return nil, fmt.Errorf("failed to parse trustedIPs: %w", err)
+	ranges := make([]string, 0, len(addresses))
+	for _, address := range addresses {
+		block, err := parseRange(address)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to parse trustedIPs: %w", err)
 		}
+		if err := helper.AddCIDR(block, ""); err != nil {
+			return nil, nil, fmt.Errorf("failed to parse trustedIPs: %w", err)
+		}
+		ranges = append(ranges, block)
 	}
-	return helper, nil
+	return helper, ranges, nil
 }
 
-// parseTrustedIPs returns the CIDRs in entries. Besides one CIDR per entry it accepts a block of text, such as the
+// parseRange returns the normal form of a CIDR, or of an address without a prefix.
+func parseRange(address string) (string, error) {
+	if ip := net.ParseIP(address); ip != nil {
+		return iplookup.HostCIDR(ip), nil
+	}
+	_, block, err := net.ParseCIDR(address)
+	if err != nil {
+		return "", err
+	}
+	return block.String(), nil
+}
+
+// parseTrustedIPs returns the CIDRs and addresses in entries. Besides one per entry it accepts a block of text, such as the
 // value of a ConfigMap key: CIDRs separated by line breaks, spaces or commas, with # comments up to the end of the line.
 //
 // Traefik splits a string on commas before the plugin sees it, comments included, so the entries are joined back
@@ -222,8 +349,8 @@ func parseTrustedIPs(entries []string) ([]string, error) {
 			if i == 0 || len(fields) == 0 {
 				continue
 			}
-			if _, _, err := net.ParseCIDR(fields[0]); err == nil {
-				return nil, fmt.Errorf("CIDR %q follows a comma inside a comment, put it on its own line", fields[0])
+			if _, err := parseRange(fields[0]); err == nil {
+				return nil, fmt.Errorf("range %q follows a comma inside a comment, put it on its own line", fields[0])
 			}
 		}
 		cidrs = append(cidrs, strings.Fields(strings.ReplaceAll(line, ",", " "))...)
@@ -237,7 +364,9 @@ type decision struct {
 	peer     string // address of the connection
 	source   string // SourceConfig.Name, or directSource
 	header   string // header that gave clientIP, or empty when it is the address of the connection
+	noHeader bool   // the source has headers, but none gave an address
 	rejected bool
+	keep     map[string]bool // forwarded headers that the source keeps
 }
 
 // diagnostics describes the decision as "key=value" pairs separated by ", ". Keys can be added, but the meaning of
@@ -248,7 +377,7 @@ func (d decision) diagnostics() string {
 		value += ", ip=" + d.header
 	} else {
 		value += ", ip=connection"
-		if d.source != directSource {
+		if d.noHeader {
 			value += ", reason=no-valid-header"
 		}
 	}
@@ -263,9 +392,7 @@ func (d decision) diagnostics() string {
 func (p *Plugin) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	result := p.resolve(req)
 
-	if result.source == directSource {
-		resetForwardedHeaders(req, result.clientIP)
-	}
+	p.cleanHeaders(req, result)
 
 	// Written before rejecting too: the access log reads the headers of the request when it ends.
 	req.Header.Set(p.clientIPHeader, result.clientIP)
@@ -289,20 +416,54 @@ func (p *Plugin) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 func (p *Plugin) resolve(req *http.Request) decision {
 	peer, _, _ := strings.Cut(cleanIPAddress(req.RemoteAddr), "%") // without the zone of a link-local IPv6 address
 	peerIP := net.ParseIP(peer)
-	for _, src := range p.sources {
-		if !containsIP(src.trustedIPs, peerIP) {
+	src := p.sourceOf(peerIP)
+	if src == nil {
+		return decision{clientIP: peer, peer: peer, source: directSource, rejected: !p.allowDirect}
+	}
+
+	// Only one source is used: reading the headers of another one would let a visitor who comes through one proxy
+	// send the header of the other.
+	for _, header := range src.headers {
+		values := req.Header.Values(header)
+		if strings.EqualFold(header, cloudFrontViewerAddress) {
+			values = withoutPort(values)
+		}
+		ip := rightmostUntrusted(values, src.trustedIPs)
+		// Traefik writes the address of the connection in X-Real-IP when the proxy does not send it.
+		if ip == "" || strings.EqualFold(header, "X-Real-IP") && net.ParseIP(ip).Equal(peerIP) {
 			continue
 		}
-		// Only the first match is used: reading the headers of another source would let a visitor who comes
-		// through one proxy send the header of the other.
-		for _, header := range src.headers {
-			if ip := rightmostUntrusted(req.Header.Values(header), src.trustedIPs); ip != "" {
-				return decision{clientIP: ip, peer: peer, source: src.name, header: header}
-			}
-		}
-		return decision{clientIP: peer, peer: peer, source: src.name}
+		return decision{clientIP: ip, peer: peer, source: src.name, header: header, keep: src.keep}
 	}
-	return decision{clientIP: peer, peer: peer, source: directSource, rejected: !p.allowDirect}
+	noHeader := len(src.headers) > 0
+	return decision{
+		clientIP: peer, peer: peer, source: src.name, keep: src.keep, noHeader: noHeader, rejected: noHeader && src.requireHeader,
+	}
+}
+
+// sourceOf returns the source with the most specific range that contains ip, or nil.
+func (p *Plugin) sourceOf(ip net.IP) *source {
+	var selected *source
+	longest := -1
+	for i := range p.sources {
+		if length := matchLength(p.sources[i].trustedIPs, ip); length > longest {
+			selected, longest = &p.sources[i], length
+		}
+	}
+	return selected
+}
+
+// withoutPort removes what follows the last colon of each value. An IPv6 address can come without brackets, and then
+// the port looks like one more part of it.
+func withoutPort(values []string) []string {
+	addresses := make([]string, 0, len(values))
+	for _, value := range values {
+		if i := strings.LastIndexByte(value, ':'); i >= 0 {
+			value = value[:i]
+		}
+		addresses = append(addresses, value)
+	}
+	return addresses
 }
 
 // rewriteRemoteAddr replaces req.RemoteAddr with clientIP, unless it is already the peer. The client's source port
@@ -315,13 +476,17 @@ func rewriteRemoteAddr(req *http.Request, clientIP string) {
 	req.RemoteAddr = net.JoinHostPort(clientIP, "0")
 }
 
-// containsIP reports whether ip is in trustedIPs. A nil ip (unparsable address) never is.
-func containsIP(trustedIPs *iplookup.Helper, ip net.IP) bool {
+// matchLength returns the prefix length of the most specific range that contains ip, or -1. A nil ip (unparsable
+// address) is in none.
+func matchLength(trustedIPs *iplookup.Helper, ip net.IP) int {
 	if ip == nil {
-		return false
+		return -1
 	}
-	trusted, _, _, err := trustedIPs.Contains(ip)
-	return err == nil && trusted
+	found, length, _, err := trustedIPs.Contains(ip)
+	if err != nil || !found {
+		return -1
+	}
+	return length
 }
 
 // rightmostUntrusted walks the header from the right and returns the first IP that is not in trustedIPs.
@@ -344,18 +509,21 @@ func rightmostUntrusted(lines []string, trustedIPs *iplookup.Helper) string {
 			return ""
 		}
 		leftmost = ip.String()
-		if !containsIP(trustedIPs, ip) {
+		if matchLength(trustedIPs, ip) < 0 {
 			return leftmost
 		}
 	}
 	return leftmost
 }
 
-// cleanIPAddress removes whitespace and the port from an address.
+// cleanIPAddress removes whitespace, the port and the brackets from an address.
 func cleanIPAddress(address string) string {
 	address = strings.TrimSpace(address)
 	if host, _, err := net.SplitHostPort(address); err == nil {
 		return host
+	}
+	if strings.HasPrefix(address, "[") && strings.HasSuffix(address, "]") {
+		return address[1 : len(address)-1]
 	}
 	return address
 }

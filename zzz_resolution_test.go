@@ -58,8 +58,11 @@ func TestSources(t *testing.T) {
 	spaces.Sources[0].Headers = []string{"True-Client-IP", " X-Forwarded-For"}
 	linkLocal := testConfig()
 	linkLocal.Sources[0].TrustedIPs = []string{"fe80::/10"}
-	overlap := testConfig()
-	overlap.Sources[1].TrustedIPs = []string{"0.0.0.0/0", "::/0"}
+	overlap := testConfig() // the wide range is first
+	overlap.Sources[0], overlap.Sources[1] = overlap.Sources[1], overlap.Sources[0]
+	overlap.Sources[0].TrustedIPs = []string{"0.0.0.0/0", "::/0"}
+	noHeaders := testConfig()
+	noHeaders.AllowDirect, noHeaders.Sources[0].Headers = false, nil
 
 	const (
 		akamai   = "source=akamai, ip=True-Client-IP"
@@ -83,7 +86,8 @@ func TestSources(t *testing.T) {
 		{"spaces around a header name", spaces, akamaiPeer, http.Header{"X-Forwarded-For": {"203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0", "source=akamai, ip=X-Forwarded-For"},
 		{"link-local proxy with a zone", linkLocal, "[fe80::1%eth0]:443", headers("203.0.113.7", ""), "203.0.113.7", "203.0.113.7:0", akamai},
 		{"link-local peer without its header", linkLocal, "[fe80::1%eth0]:443", nil, "fe80::1", "[fe80::1%eth0]:443", noHeader},
-		{"the first source wins when ranges overlap", overlap, akamaiPeer, headers("203.0.113.7", "1.1.1.1"), "203.0.113.7", "203.0.113.7:0", akamai},
+		{"the most specific range wins", overlap, akamaiPeer, headers("203.0.113.7", "1.1.1.1"), "203.0.113.7", "203.0.113.7:0", akamai},
+		{"source without headers", noHeaders, akamaiPeer, headers("1.1.1.1", "1.1.1.1"), "198.51.100.10", akamaiPeer, "source=akamai, ip=connection"},
 	})
 }
 
@@ -112,6 +116,53 @@ func TestForwardedFor(t *testing.T) {
 	})
 }
 
+func TestSpecialHeaders(t *testing.T) {
+	withHeaders := func(names ...string) *Config {
+		cfg := testConfig()
+		cfg.Sources[0].Headers = names
+		return cfg
+	}
+	realIP := withHeaders("X-Real-IP", "X-Forwarded-For")
+	cloudFront := withHeaders("CloudFront-Viewer-Address")
+	const (
+		fromXFF  = "source=akamai, ip=X-Forwarded-For"
+		fromCF   = "source=akamai, ip=CloudFront-Viewer-Address"
+		notFound = "source=akamai, ip=connection, reason=no-valid-header"
+	)
+	viewer := func(value string) http.Header { return http.Header{"Cloudfront-Viewer-Address": {value}} }
+
+	runResolutionCases(t, []resolutionCase{
+		{"X-Real-IP from the proxy", realIP, akamaiPeer, http.Header{"X-Real-Ip": {"203.0.113.7"}, "X-Forwarded-For": {"1.1.1.1"}}, "203.0.113.7", "203.0.113.7:0", "source=akamai, ip=X-Real-IP"},
+		{"X-Real-IP filled by Traefik", realIP, akamaiPeer, http.Header{"X-Real-Ip": {"198.51.100.10"}, "X-Forwarded-For": {"203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0", fromXFF},
+		{"only X-Real-IP, filled by Traefik", withHeaders("X-Real-IP"), akamaiPeer, http.Header{"X-Real-Ip": {"198.51.100.10"}}, "198.51.100.10", akamaiPeer, notFound},
+		{"CloudFront IPv4", cloudFront, akamaiPeer, viewer("203.0.113.7:46532"), "203.0.113.7", "203.0.113.7:0", fromCF},
+		{"CloudFront IPv6", cloudFront, akamaiPeer, viewer("2001:db8:c::7:4653"), "2001:db8:c::7", "[2001:db8:c::7]:0", fromCF},
+		{"CloudFront IPv6 in brackets", cloudFront, akamaiPeer, viewer("[2001:db8:c::7]:4653"), "2001:db8:c::7", "[2001:db8:c::7]:0", fromCF},
+		{"brackets without a port", testConfig(), akamaiPeer, http.Header{"True-Client-Ip": {"[2001:db8:c::7]"}}, "2001:db8:c::7", "[2001:db8:c::7]:0", "source=akamai, ip=True-Client-IP"},
+	})
+}
+
+func TestRequireHeader(t *testing.T) {
+	cfg := testConfig()
+	cfg.RejectStatusCode = 470
+	cfg.Sources[0].RequireHeader = true
+
+	if received, _, rec := serve(t, cfg, akamaiPeer, http.Header{"True-Client-Ip": {"203.0.113.7"}}); received == nil || rec.Code != http.StatusOK {
+		t.Errorf("status %d with a valid header, want the request to go through", rec.Code)
+	}
+	if received, _, rec := serve(t, cfg, cloudflarePeer, nil); received == nil || rec.Code != http.StatusOK {
+		t.Errorf("status %d from a source that does not require it, want the request to go through", rec.Code)
+	}
+	received, logged, rec := serve(t, cfg, akamaiPeer, http.Header{"True-Client-Ip": {"garbage"}})
+	if received != nil || rec.Code != 470 {
+		t.Errorf("status %d without a valid header, want 470", rec.Code)
+	}
+	want := "source=akamai, ip=connection, reason=no-valid-header, action=rejected, peer=198.51.100.10"
+	if got := logged.Header.Get("X-Real-IP-Diagnostics"); got != want {
+		t.Errorf("X-Real-IP-Diagnostics = %q, want %q", got, want)
+	}
+}
+
 func TestOutputOptions(t *testing.T) {
 	cfg := testConfig()
 	cfg.ClientIPHeader = "X-Client-IP"
@@ -125,7 +176,10 @@ func TestOutputOptions(t *testing.T) {
 	if received.RemoteAddr != akamaiPeer {
 		t.Errorf("RemoteAddr = %q, want it untouched by default", received.RemoteAddr)
 	}
-	for _, name := range []string{"X-Real-IP", "X-Real-IP-Diagnostics", ""} {
+	if got := received.Header.Get("X-Real-IP"); got != "203.0.113.7" {
+		t.Errorf("X-Real-IP = %q, want the client too", got)
+	}
+	for _, name := range []string{"X-Real-IP-Diagnostics", ""} {
 		if values, ok := received.Header[http.CanonicalHeaderKey(name)]; ok {
 			t.Errorf("header %q = %q, want none", name, values)
 		}
