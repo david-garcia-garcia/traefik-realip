@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: f4f98af
+Reviewed head: b81fd0d
 Owner decision: None.
 
 ## Review scores
@@ -68,7 +68,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | f4f98af4c4d47e9009e9ec51120ce2eb5ca79200 | Card must match the branch you measured |
+| Reviewed head | b81fd0d5f2f062b32fa012409efd389cfb376d19 | Card must match the branch you measured |
 
 ### Stored data model
 None.
