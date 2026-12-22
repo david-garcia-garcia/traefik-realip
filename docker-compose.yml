@@ -17,6 +17,12 @@ services:
       - --entrypoints.direct.address=:8082
       - --entrypoints.direct.http.aliasheadersstrategy=delete
       - --entrypoints.direct.http.middlewares=realip-direct@docker
+      # Several sources on one entrypoint, without forwardedheaders settings. The Docker gateway plays the
+      # Cloudflare edge in "mixed" and a direct visitor in "mixeddirect".
+      - --entrypoints.mixed.address=:8083
+      - --entrypoints.mixed.http.middlewares=realip-mixed@docker
+      - --entrypoints.mixeddirect.address=:8084
+      - --entrypoints.mixeddirect.http.middlewares=realip-mixeddirect@docker
       - --log.level=DEBUG
       - --experimental.localPlugins.realip.moduleName=github.com/david-garcia-garcia/traefik-realip
       - --accesslog=true
@@ -33,6 +39,8 @@ services:
       - "80:80"      # HTTP
       - "8081:8081"  # HTTP, trusted peer (CDN simulation)
       - "8082:8082"  # HTTP, untrusted peer
+      - "8083:8083"  # HTTP, several sources, peer in the second one
+      - "8084:8084"  # HTTP, several sources, peer in none
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - .:/plugins-local/src/github.com/david-garcia-garcia/traefik-realip:ro
@@ -122,10 +130,10 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.entrypoint.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.entrypoint.entrypoints=edge,direct"
+      - "traefik.http.routers.entrypoint.entrypoints=edge,direct,mixed,mixeddirect"
       # Native middleware without ipStrategy: it reads the rewritten req.RemoteAddr
       - "traefik.http.routers.allowlist.rule=PathPrefix(`/allowlist`)"
-      - "traefik.http.routers.allowlist.entrypoints=edge,direct"
+      - "traefik.http.routers.allowlist.entrypoints=edge,direct,mixed,mixeddirect"
       - "traefik.http.routers.allowlist.middlewares=only-client"
       - "traefik.http.middlewares.only-client.ipallowlist.sourcerange=203.0.113.0/24"
       - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[0].headerName=True-Client-IP"
@@ -144,6 +152,22 @@ services:
       - "traefik.http.middlewares.realip-direct.plugin.realip.trustAll=false"
       - "traefik.http.middlewares.realip-direct.plugin.realip.trustedIPs=198.51.100.0/24"
       - "traefik.http.middlewares.realip-direct.plugin.realip.rewriteRemoteAddr=true"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.trustAll=false"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.rewriteRemoteAddr=true"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[0].name=akamai"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[0].processHeaders[0].headerName=True-Client-IP"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[1].name=cloudflare"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[1].trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[1].processHeaders[0].headerName=CF-Connecting-IP"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.trustAll=false"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.rewriteRemoteAddr=true"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[0].name=akamai"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[0].processHeaders[0].headerName=True-Client-IP"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[1].name=cloudflare"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[1].trustedIPs=192.0.2.0/24"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[1].processHeaders[0].headerName=CF-Connecting-IP"
     networks:
       - traefik-net
 

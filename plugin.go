@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/david-garcia-garcia/traefik-middleware-utilities/iplookup"
@@ -28,6 +29,13 @@ type HeaderConfig struct {
 	Strategy   string `json:"strategy,omitempty"` // StrategyDepth (default when empty) or StrategyRightmostUntrusted
 }
 
+// SourceConfig ties headers to the proxies that are allowed to send them.
+type SourceConfig struct {
+	Name           string         `json:"name,omitempty"`           // Identifies the source in configuration errors
+	TrustedIPs     []string       `json:"trustedIPs,omitempty"`     // CIDR blocks of the proxies of this source, see parseTrustedIPs
+	ProcessHeaders []HeaderConfig `json:"processHeaders,omitempty"` // Headers read when the connection comes from TrustedIPs, in order
+}
+
 // Config defines the plugin configuration.
 type Config struct {
 	// Core settings
@@ -46,24 +54,39 @@ type Config struct {
 	TrustAll      bool     `json:"trustAll,omitempty"`      // Trust all sources (default: false)
 	TrustedIPs    []string `json:"trustedIPs,omitempty"`    // CIDR blocks of trusted proxy IPs (required if trustAll is false), see parseTrustedIPs
 	TrustedHeader string   `json:"trustedHeader,omitempty"` // Header name for trust indication (e.g., "X-Is-Trusted")
+
+	// Sources replaces TrustedIPs and ProcessHeaders when several kinds of proxies, or direct traffic, share an
+	// entrypoint. The address of the connection selects one source and only its headers are read. Any other
+	// connection is direct traffic. Requires TrustAll to be false.
+	Sources []SourceConfig `json:"sources,omitempty"`
 }
 
 // CreateConfig creates the default plugin configuration.
 func CreateConfig() *Config {
 	return &Config{
-		Enabled:    true,
-		HeaderName: "X-Real-IP",
-		ProcessHeaders: []HeaderConfig{
-			{HeaderName: "X-Forwarded-For", Depth: -1},
-			{HeaderName: "X-Real-IP", Depth: -1},
-			{HeaderName: "CF-Connecting-IP", Depth: -1},
-			{HeaderName: "clientAddress", Depth: -1},
-		},
+		Enabled:        true,
+		HeaderName:     "X-Real-IP",
+		ProcessHeaders: defaultProcessHeaders(),
 		ForceOverwrite: true,
 		TrustAll:       true,       // Default: trust all (backward compatibility)
 		TrustedIPs:     []string{}, // Empty by default
 		TrustedHeader:  "",         // Empty by default (no trust header)
 	}
+}
+
+func defaultProcessHeaders() []HeaderConfig {
+	return []HeaderConfig{
+		{HeaderName: "X-Forwarded-For", Depth: -1},
+		{HeaderName: "X-Real-IP", Depth: -1},
+		{HeaderName: "CF-Connecting-IP", Depth: -1},
+		{HeaderName: clientAddressHeader, Depth: -1},
+	}
+}
+
+// source is a SourceConfig ready to use.
+type source struct {
+	trustedIPs     *iplookup.Helper
+	processHeaders []HeaderConfig
 }
 
 // Plugin holds the plugin instance data.
@@ -78,6 +101,7 @@ type Plugin struct {
 	trustAll       bool
 	trustedIPs     *iplookup.Helper
 	trustedHeader  string
+	sources        []source
 }
 
 // New creates a new plugin instance.
@@ -107,25 +131,26 @@ func New(ctx context.Context, next http.Handler, cfg *Config, name string) (http
 			return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", name, err)
 		}
 	}
-	if cfg.Enabled && !cfg.TrustAll && len(trustedCIDRs) == 0 {
+	if cfg.Enabled && !cfg.TrustAll && len(cfg.Sources) == 0 && len(trustedCIDRs) == 0 {
 		return nil, fmt.Errorf("%s: trustedIPs cannot be empty when trustAll is false", name)
 	}
 
+	// Before validateResolution, whose errors recommend options that cannot be combined with sources.
+	var sources []source
 	if cfg.Enabled {
-		if err := validateResolution(cfg); err != nil {
+		var err error
+		if sources, err = newSources(cfg); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if err = validateResolution(cfg); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 	}
 
 	// Initialize trusted IPs lookup helper
-	var trustedIPs *iplookup.Helper
-	if len(trustedCIDRs) > 0 {
-		trustedIPs = iplookup.New()
-		for _, cidr := range trustedCIDRs {
-			if err := trustedIPs.AddCIDR(cidr, ""); err != nil {
-				return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", name, err)
-			}
-		}
+	trustedIPs, err := newTrustedIPs(trustedCIDRs)
+	if err != nil {
+		return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", name, err)
 	}
 
 	plugin := &Plugin{
@@ -139,9 +164,73 @@ func New(ctx context.Context, next http.Handler, cfg *Config, name string) (http
 		trustAll:       cfg.TrustAll,
 		trustedIPs:     trustedIPs,
 		trustedHeader:  cfg.TrustedHeader,
+		sources:        sources,
 	}
 
 	return plugin, nil
+}
+
+// newTrustedIPs returns the lookup for cidrs, or nil when there are none.
+func newTrustedIPs(cidrs []string) (*iplookup.Helper, error) {
+	if len(cidrs) == 0 {
+		return nil, nil
+	}
+	helper := iplookup.New()
+	for _, cidr := range cidrs {
+		if err := helper.AddCIDR(cidr, ""); err != nil {
+			return nil, err
+		}
+	}
+	return helper, nil
+}
+
+// newSources validates cfg.Sources and prepares their lookups. The options that sources replace are rejected
+// instead of ignored: a leftover one means that the configuration does not do what it says.
+func newSources(cfg *Config) ([]source, error) {
+	if len(cfg.Sources) == 0 {
+		return nil, nil
+	}
+	if cfg.TrustAll {
+		return nil, fmt.Errorf("sources requires trustAll: false")
+	}
+	if len(cfg.TrustedIPs) > 0 {
+		return nil, fmt.Errorf("trustedIPs cannot be combined with sources, move it to a source")
+	}
+	if !reflect.DeepEqual(cfg.ProcessHeaders, defaultProcessHeaders()) {
+		return nil, fmt.Errorf("processHeaders cannot be combined with sources, move it to a source")
+	}
+
+	sources := make([]source, 0, len(cfg.Sources))
+	for i, sourceCfg := range cfg.Sources {
+		label := fmt.Sprintf("sources[%d] %q", i, sourceCfg.Name)
+
+		cidrs, err := parseTrustedIPs(sourceCfg.TrustedIPs)
+		if err != nil {
+			return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", label, err)
+		}
+		if len(cidrs) == 0 {
+			return nil, fmt.Errorf("%s: trustedIPs cannot be empty", label)
+		}
+		trustedIPs, err := newTrustedIPs(cidrs)
+		if err != nil {
+			return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", label, err)
+		}
+
+		if len(sourceCfg.ProcessHeaders) == 0 {
+			return nil, fmt.Errorf("%s: processHeaders cannot be empty", label)
+		}
+		for _, header := range sourceCfg.ProcessHeaders {
+			if header.HeaderName == "" {
+				return nil, fmt.Errorf("%s: headerName cannot be empty", label)
+			}
+		}
+		if err := validateStrategies(sourceCfg.ProcessHeaders, false); err != nil {
+			return nil, fmt.Errorf("%s: %w", label, err)
+		}
+
+		sources = append(sources, source{trustedIPs: trustedIPs, processHeaders: sourceCfg.ProcessHeaders})
+	}
+	return sources, nil
 }
 
 // parseTrustedIPs returns the CIDRs in entries. Besides one CIDR per entry it accepts a block of text, such as the
@@ -173,11 +262,24 @@ func parseTrustedIPs(entries []string) ([]string, error) {
 
 // validateResolution rejects unknown strategies and the options that are unsafe or meaningless with trustAll.
 func validateResolution(cfg *Config) error {
-	for _, header := range cfg.ProcessHeaders {
+	if err := validateStrategies(cfg.ProcessHeaders, cfg.TrustAll); err != nil {
+		return err
+	}
+
+	// With trustAll any client could choose the address that ipAllowList and rateLimit see.
+	if cfg.RewriteRemoteAddr && cfg.TrustAll {
+		return fmt.Errorf("rewriteRemoteAddr requires trustAll: false and trustedIPs")
+	}
+	return nil
+}
+
+// validateStrategies rejects unknown strategies, and RightmostUntrusted with trustAll.
+func validateStrategies(headers []HeaderConfig, trustAll bool) error {
+	for _, header := range headers {
 		switch header.Strategy {
 		case "", StrategyDepth:
 		case StrategyRightmostUntrusted:
-			if cfg.TrustAll {
+			if trustAll {
 				return fmt.Errorf("strategy %s on header %q requires trustAll: false and trustedIPs",
 					StrategyRightmostUntrusted, header.HeaderName)
 			}
@@ -185,11 +287,6 @@ func validateResolution(cfg *Config) error {
 			return fmt.Errorf("invalid strategy %q on header %q, must be %s or %s",
 				header.Strategy, header.HeaderName, StrategyDepth, StrategyRightmostUntrusted)
 		}
-	}
-
-	// With trustAll any client could choose the address that ipAllowList and rateLimit see.
-	if cfg.RewriteRemoteAddr && cfg.TrustAll {
-		return fmt.Errorf("rewriteRemoteAddr requires trustAll: false and trustedIPs")
 	}
 	return nil
 }
@@ -201,8 +298,7 @@ func (p *Plugin) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// Check if the request comes from a trusted source
-	isTrusted := p.isRequestTrusted(req)
+	realIP, isTrusted := p.resolve(req)
 
 	// Set trust header if configured
 	if p.trustedHeader != "" {
@@ -212,9 +308,6 @@ func (p *Plugin) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 			req.Header.Set(p.trustedHeader, "no")
 		}
 	}
-
-	// Extract the first valid IP address from the configured headers
-	realIP := p.extractRealIP(req, isTrusted)
 
 	// Always set the header if forceOverwrite is true, even if empty
 	// This prevents clients from spoofing the header
@@ -227,6 +320,31 @@ func (p *Plugin) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	p.next.ServeHTTP(rw, req)
+}
+
+// resolve returns the client IP and whether the connection comes from a trusted proxy.
+func (p *Plugin) resolve(req *http.Request) (string, bool) {
+	if len(p.sources) == 0 {
+		isTrusted := p.isRequestTrusted(req)
+		return p.extractRealIP(req, isTrusted), isTrusted
+	}
+
+	peer := p.cleanIPAddress(req.RemoteAddr)
+	peerIP := net.ParseIP(peer)
+	for _, src := range p.sources {
+		if !containsIP(src.trustedIPs, peerIP) {
+			continue
+		}
+		// Only the first match is used: reading the headers of another source would let a visitor who comes
+		// through one proxy send the header of the other.
+		for i := range src.processHeaders {
+			if ip := net.ParseIP(p.firstHeaderIP(req, src.processHeaders[i:i+1], src.trustedIPs)); ip != nil {
+				return ip.String(), true
+			}
+		}
+		return peer, true
+	}
+	return peer, false
 }
 
 // rewriteRemoteAddr replaces req.RemoteAddr with realIP. It does nothing when realIP is not an IP address or
@@ -266,10 +384,15 @@ func (p *Plugin) isRequestTrusted(req *http.Request) bool {
 
 // isTrustedIP reports whether ip is in trustedIPs. A nil ip (unparsable address) is never trusted.
 func (p *Plugin) isTrustedIP(ip net.IP) bool {
-	if p.trustedIPs == nil || ip == nil {
+	return containsIP(p.trustedIPs, ip)
+}
+
+// containsIP reports whether ip is in trustedIPs. It is false when either of them is nil.
+func containsIP(trustedIPs *iplookup.Helper, ip net.IP) bool {
+	if trustedIPs == nil || ip == nil {
 		return false
 	}
-	trusted, _, _, err := p.trustedIPs.Contains(ip)
+	trusted, _, _, err := trustedIPs.Contains(ip)
 	return err == nil && trusted
 }
 
@@ -280,7 +403,7 @@ func (p *Plugin) isTrustedIP(ip net.IP) bool {
 // When every hop is trusted the request started inside the proxy chain (a health check, for example) and the
 // leftmost hop is returned. It returns "" when there are no hops or when the walk reaches a hop that is not an
 // IP address: going further left would mean reading data the client may have written.
-func (p *Plugin) rightmostUntrusted(lines []string) string {
+func (p *Plugin) rightmostUntrusted(lines []string, trustedIPs *iplookup.Helper) string {
 	hops := strings.Split(strings.Join(lines, ","), ",")
 	leftmost := ""
 	for i := len(hops) - 1; i >= 0; i-- {
@@ -293,7 +416,7 @@ func (p *Plugin) rightmostUntrusted(lines []string) string {
 			return ""
 		}
 		leftmost = ip.String()
-		if !p.isTrustedIP(ip) {
+		if !containsIP(trustedIPs, ip) {
 			return leftmost
 		}
 	}
@@ -304,24 +427,38 @@ func (p *Plugin) rightmostUntrusted(lines []string) string {
 // Special synthetic header "clientAddress" maps to req.RemoteAddr for direct access to the connection's remote address.
 // If isTrusted is false, only the clientAddress synthetic header will be processed.
 func (p *Plugin) extractRealIP(req *http.Request, isTrusted bool) string {
-	for _, headerConfig := range p.processHeaders {
+	headers := p.processHeaders
+	if !isTrusted && p.trustedIPs != nil {
+		headers = nil
+		for _, header := range p.processHeaders {
+			if header.HeaderName == clientAddressHeader {
+				headers = append(headers, header)
+			}
+		}
+	}
+	return p.firstHeaderIP(req, headers, p.trustedIPs)
+}
+
+// firstHeaderIP returns the address selected by the first of headers that has one. RightmostUntrusted skips trustedIPs.
+func (p *Plugin) firstHeaderIP(req *http.Request, headers []HeaderConfig, trustedIPs *iplookup.Helper) string {
+	for _, headerConfig := range headers {
 		var headerValue string
 
 		// Handle synthetic "clientAddress" header
 		if headerConfig.HeaderName == clientAddressHeader {
 			headerValue = req.RemoteAddr
 		} else {
-			// If request is not trusted and trustedIPs is configured, skip non-synthetic headers
-			if !isTrusted && p.trustedIPs != nil {
-				continue
-			}
 			if headerConfig.Strategy == StrategyRightmostUntrusted {
-				if ip := p.rightmostUntrusted(req.Header.Values(headerConfig.HeaderName)); ip != "" {
+				if ip := p.rightmostUntrusted(req.Header.Values(headerConfig.HeaderName), trustedIPs); ip != "" {
 					return ip
 				}
 				continue
 			}
 			headerValue = req.Header.Get(headerConfig.HeaderName)
+			if len(p.sources) > 0 {
+				// A proxy may add its line after one sent by the client, so the rightmost value is in the last line.
+				headerValue = strings.Join(req.Header.Values(headerConfig.HeaderName), ",")
+			}
 		}
 
 		if headerValue == "" {

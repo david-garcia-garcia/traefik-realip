@@ -1,0 +1,16 @@
+issueKey: 2026-12-22-sanitize-forwarded-headers
+jobName: 2026-12-22-sanitize-forwarded-headers
+issueHost: local
+issueRef: none
+prHost: github
+ciHost: github
+repoSlug: traefik-realip
+destBranch: master
+localTests: passed
+requirement: requirement.md
+comments: none
+explore: explore.md
+change: resolve-client-ip-by-source
+pr: { id: 8, url: https://github.com/david-garcia-garcia/traefik-realip/pull/8 }
+qualify: qualified
+src: f917fba3d0e8d839

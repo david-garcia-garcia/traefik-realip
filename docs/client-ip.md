@@ -8,12 +8,16 @@ so that nothing downstream has to answer it again.
 - [Where each value comes from](#where-each-value-comes-from)
 - [Why the leftmost IP is wrong](#why-the-leftmost-ip-is-wrong)
 - [Recommended setup](#recommended-setup)
+- [Proxies that only send X-Forwarded-For](#proxies-that-only-send-x-forwarded-for)
+- [Kubernetes: ranges in a ConfigMap](#kubernetes-ranges-in-a-configmap)
+- [Notes for each CDN](#notes-for-each-cdn)
+- [Header aliases](#header-aliases)
 - [Configuring the consumers](#configuring-the-consumers)
 - [What `rewriteRemoteAddr` changes](#what-rewriteremoteaddr-changes)
 - [What this plugin cannot fix](#what-this-plugin-cannot-fix)
 - [Checklist](#checklist)
 
-The examples use Akamai. Any other CDN or load balancer works the same way with its own ranges and header.
+The examples use Akamai and Cloudflare. Any other CDN or load balancer works the same way with its own ranges and header.
 
 ## The problem
 
@@ -55,7 +59,7 @@ client ──► CDN ──►  │ entrypoint ──► realip ──► geoblo
 Everything after it reads `X-Real-Ip` and believes it. That is safe because of three conditions, and all three are needed:
 
 1. The plugin **always overwrites** the header (`forceOverwrite: true`, the default), so a value sent by the client never survives.
-2. Headers are only read when the connection comes from a known proxy (`trustAll: false` and `trustedIPs`).
+2. A header is only read when the connection comes from a proxy that is allowed to send it (`trustAll: false` and `sources`).
    For any other connection, the client is the address of the connection itself.
 3. There is **no way around the plugin**: it is on the entrypoint, and the backends are only reachable through Traefik.
 
@@ -65,7 +69,8 @@ Everything after it reads `X-Real-Ip` and believes it. That is safe because of t
 |---|---|---|
 | `req.RemoteAddr` | The TCP connection | No, but behind a CDN it is the CDN |
 | `X-Forwarded-For` | Each proxy adds the address it received the connection from, at the right end | The left part, yes |
-| `True-Client-IP` | Akamai, if the property enables it | Yes, if the property does not enable it or lets clients set it |
+| `True-Client-IP` | Akamai, if the property enables it | Yes, if the property does not enable it or lets clients set it, or if the request comes through another CDN |
+| `CF-Connecting-IP` | Cloudflare | Yes, if the request comes through another CDN |
 | `X-Real-Ip` on arrival | Anyone. Traefik fills it with the peer address when it is missing | Yes, through a trusted proxy that forwards it |
 | `X-Real-Ip` after this plugin | This plugin | No, with the setup below |
 
@@ -83,7 +88,7 @@ X-Forwarded-For: 1.1.1.1, 203.0.113.7, 198.51.100.20
 
 - `depth: -1` (leftmost) returns `1.1.1.1`: **the client chooses its own IP**. It can get past a geoblock or a rate limit, or get someone else banned.
 - A fixed depth (`depth: 1`) is right here, but fails as soon as the CDN uses one server more or less.
-- `strategy: RightmostUntrusted` starts at the right, skips the addresses in `trustedIPs`, and stops at the first one that is not there:
+- `strategy: RightmostUntrusted` starts at the right, skips the addresses in `trustedIPs` (those of the source, with `sources`), and stops at the first one that is not there:
   `203.0.113.7`. Whatever the client writes stays to the left and is never reached.
 
 Special cases of `RightmostUntrusted`:
@@ -92,9 +97,12 @@ Special cases of `RightmostUntrusted`:
 |---|---|
 | Several `X-Forwarded-For` lines | Read as one list, in order |
 | Every address is trusted (a health check of the CDN itself) | The leftmost one, where the request started |
-| The walk reaches something that is not an IP address | The header is discarded and the next entry of `processHeaders` is used. It never keeps reading to the left |
+| The walk reaches something that is not an IP address | The header is discarded and the next entry of `processHeaders` is used, or the address of the connection. It never keeps reading to the left |
 
 ## Recommended setup
+
+This setup is for CDNs that send the client IP in a header of their own, such as `True-Client-IP` or `CF-Connecting-IP`.
+Direct traffic can use the same entrypoint. If your proxy only sends `X-Forwarded-For`, see the [next section](#proxies-that-only-send-x-forwarded-for).
 
 Static configuration. `aliasHeadersStrategy` needs Traefik v3.7.12 or later:
 
@@ -102,10 +110,7 @@ Static configuration. `aliasHeadersStrategy` needs Traefik v3.7.12 or later:
 entryPoints:
   websecure:
     address: ":443"
-    forwardedHeaders:
-      trustedIPs:                      # without this, Traefik deletes X-Forwarded-* before the plugin runs
-        - "198.51.100.0/24"            # EXAMPLE. Use the ranges published by your CDN
-        - "2001:db8:ed9e::/48"
+    # no forwardedHeaders: Traefik deletes X-Forwarded-* from everyone, and leaves the CDN headers alone
     http:
       aliasHeadersStrategy: delete     # see "Header aliases" below
       middlewares:
@@ -127,48 +132,128 @@ http:
     realip:
       plugin:
         realip:
-          headerName: X-Real-Ip
-          forceOverwrite: true
           trustAll: false              # the default is true: set it explicitly
-          trustedIPs:
-            - "198.51.100.0/24"        # same list as the entrypoint
-            - "2001:db8:ed9e::/48"
           rewriteRemoteAddr: true
-          processHeaders:
-            - headerName: True-Client-IP     # only if the property sends it, see below
-              depth: 0
-            - headerName: X-Forwarded-For
-              strategy: RightmostUntrusted
-            - headerName: clientAddress      # always last: the address of the connection
+          sources:
+            - name: akamai
+              trustedIPs:
+                - "198.51.100.0/24"    # EXAMPLE. Use the ranges published by your CDN
+                - "2001:db8:ed9e::/48"
+              processHeaders:
+                - headerName: True-Client-IP
+            - name: cloudflare
+              trustedIPs:
+                - "192.0.2.0/24"       # EXAMPLE
+              processHeaders:
+                - headerName: CF-Connecting-IP
 ```
 
 | Request | `X-Real-Ip` |
 |---|---|
-| From the CDN, with `True-Client-IP` | That value |
-| From the CDN, without it | First untrusted address of `X-Forwarded-For`, from the right |
-| Not from the CDN, whatever headers it brings | The address of the connection |
+| From Akamai | `True-Client-IP` |
+| From Cloudflare | `CF-Connecting-IP` |
+| From one of them, without its header or with something that is not an IP address | The address of the connection |
+| From anywhere else, whatever headers it brings | The address of the connection |
 
-The list of ranges is still needed in **two** places, the entrypoint and this plugin, because Traefik cleans
-`X-Forwarded-*` before any middleware runs. It is no longer needed anywhere else. Do not replace the entrypoint list
-with `forwardedHeaders.insecure: true`: it would also let anyone forge `X-Forwarded-Proto` and `X-Forwarded-Host`.
+What you get:
 
-### Kubernetes: ranges in a ConfigMap
+- **The ranges are in one place**, and changing them does not need a restart.
+- **The backend receives a clean `X-Forwarded-For`**, with only the client IP. Traefik deletes the one that arrives, and then adds
+  `RemoteAddr`, which `rewriteRemoteAddr` has already corrected.
+
+What it requires:
+
+- The CDN connects to Traefik over HTTPS. Traefik calculates `X-Forwarded-Proto` from that connection.
+- You do not need any other `X-Forwarded-*` header sent by the CDN.
+- The connection arrives from the CDN itself. If an HTTP load balancer sits in between, every connection has its address and the sources
+  cannot be told apart. A TCP load balancer is fine if it keeps the client address or uses the PROXY protocol.
+
+### Why each header needs its own ranges
+
+With one list for both CDNs, a visitor who comes through Cloudflare can send `True-Client-IP: 1.1.1.1`. The connection is trusted, the
+header is there, and the visitor has chosen an IP. `sources` never reads the header of one CDN on a connection from another.
+
+Chaining one instance of the plugin for each CDN does not solve it. The second instance sees the client resolved by the first,
+and if that address belongs to the other CDN, it believes the forged header.
+
+## Proxies that only send X-Forwarded-For
+
+For example, Akamai when the property does not send `True-Client-IP`. The header can be used, but **only from the right**: the proxy adds
+the address it saw at the end, and everything before it was written by someone else.
+
+Traefik deletes `X-Forwarded-For` before the plugin runs unless the entrypoint trusts the proxy. The ranges are therefore needed twice:
+
+```yaml
+# Static configuration
+entryPoints:
+  akamai:
+    address: ":8443"
+    forwardedHeaders:
+      trustedIPs:
+        - "198.51.100.0/24"
+    http:
+      aliasHeadersStrategy: delete
+      middlewares:
+        - realip-xff@file
+```
+
+```yaml
+# Dynamic configuration
+http:
+  middlewares:
+    realip-xff:
+      plugin:
+        realip:
+          trustAll: false
+          rewriteRemoteAddr: true
+          sources:
+            - name: akamai
+              trustedIPs:
+                - "198.51.100.0/24"
+              processHeaders:
+                - headerName: X-Forwarded-For
+                  strategy: RightmostUntrusted
+```
+
+- **Do not list `True-Client-IP` here.** If the property does not manage it, the visitor can send it.
+- **Do not mix it with properties that do send `True-Client-IP`.** They share the same ranges, so the plugin cannot tell them apart. Use another
+  entrypoint, or read `X-Forwarded-For` for all of them.
+- **Keep both lists equal.** If the entrypoint list is out of date, Traefik deletes the header and the client IP is the one of the proxy.
+- **The list must cover every server the proxy adds to the header.** If `X-Real-Ip` shows addresses of the CDN, ranges are missing.
+- The backend still receives the part of `X-Forwarded-For` written by the visitor. Read `X-Real-Ip` instead.
+
+If you can, ask for the CDN to send its own header. It removes the second list.
+
+Do not replace the entrypoint list with `forwardedHeaders.insecure: true`. It would let anyone forge `X-Forwarded-Proto`, `X-Forwarded-Host` and
+`X-Forwarded-Tls-Client-Cert`. A middleware cannot fully undo that, because router rules and traces read the headers before it runs.
+
+## Kubernetes: ranges in a ConfigMap
 
 Since Traefik v3.8.0, a `Middleware` resource can
 [take a value from a ConfigMap](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/http/middleware/#referencing-a-secret-or-a-configmap-in-a-plugin-configuration)
-in its own namespace. Changes are applied without restarting Traefik, so the ranges can be updated by a scheduled job:
+in its own namespace. Each source can have its own, and changes are applied without restarting Traefik, so a scheduled job can update the ranges:
 
 ```yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: cdn-ranges
+  name: akamai-ranges
   namespace: traefik
 data:
   cidrs: |
     # EXAMPLE. Use the ranges published by your CDN
     198.51.100.0/24
     2001:db8:ed9e::/48
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudflare-ranges
+  namespace: traefik
+data:
+  cidrs: |
+    # EXAMPLE
+    192.0.2.0/24
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
@@ -179,36 +264,46 @@ spec:
   plugin:
     realip:
       trustAll: false
-      trustedIPs: urn:k8s:configmap:cdn-ranges:cidrs
       rewriteRemoteAddr: true
-      processHeaders:
-        - headerName: True-Client-IP
-          depth: 0
-        - headerName: X-Forwarded-For
-          strategy: RightmostUntrusted
-        - headerName: clientAddress
+      sources:
+        - name: akamai
+          trustedIPs: urn:k8s:configmap:akamai-ranges:cidrs
+          processHeaders:
+            - headerName: True-Client-IP
+        - name: cloudflare
+          trustedIPs: urn:k8s:configmap:cloudflare-ranges:cidrs
+          processHeaders:
+            - headerName: CF-Connecting-IP
 ```
 
+- **Name.** On the entrypoint, this `Middleware` is `traefik-realip@kubernetescrd`: namespace, name and provider.
 - **Format.** CIDRs separated by line breaks, spaces or commas, with `#` comments. A CIDR written after a comma inside a
   comment (`# old, 10.0.0.0/8`) is an error, because Traefik splits the text on commas before the plugin sees it.
-- **A bad update takes the entrypoint down.** If the ConfigMap or the key is missing, or a CIDR is invalid, the middleware cannot be
-  built and every router that uses it stops being served. Validate the list before writing it.
+- **A bad update takes the entrypoint down.** If a ConfigMap or a key is missing, a list is empty, or a CIDR is invalid, the middleware cannot be
+  built. Every router that uses it stops being served, direct traffic included. Validate the list before writing it.
 - **The entrypoint list cannot use this.** `forwardedHeaders.trustedIPs` is static configuration: changing it needs a restart.
-  Traefik does not touch `True-Client-IP`, so if the CDN always sends it, the client IP only depends on the ConfigMap. The entrypoint list is
-  still needed for `X-Forwarded-For` (the fallback), `X-Forwarded-Proto` and `X-Forwarded-Host`.
+
+## Notes for each CDN
+
+In every CDN, the servers are shared by all its customers. An address in the list proves that the request came through the CDN,
+not that it came through *your* account. If that matters, also authenticate the connection (mTLS, or a secret header added by the CDN).
 
 ### Akamai
 
 - **Ranges.** Akamai publishes its list through [Origin IP ACL](https://techdocs.akamai.com/origin-ip-acl/docs/welcome). It changes, so plan how to update it.
-- **`True-Client-IP`.** List it only if the property has *Send True Client IP Header* enabled and
+- **`True-Client-IP`.** Use it only if the property has *Send True Client IP Header* enabled and
   *Allow Clients To Set True Client IP Header* disabled. According to the
   [documentation](https://techdocs.akamai.com/property-mgr/reference/latest-origin), if clients are allowed to set it, the edge server passes
-  their value to the origin. If you are not sure, leave the header out: `X-Forwarded-For` with `RightmostUntrusted` is enough.
-- **Shared ranges.** Edge servers are shared by all the CDN's customers. An address in the list proves that the request came
-  through Akamai, not that it came through *your* property. If that matters, also authenticate the origin connection
-  (mTLS, or a secret header added by the property).
+  their value to the origin. If you are not sure, use [`X-Forwarded-For`](#proxies-that-only-send-x-forwarded-for).
 
-### Header aliases
+### Cloudflare
+
+- **Ranges.** Cloudflare publishes them at [cloudflare.com/ips](https://www.cloudflare.com/ips/).
+- **`CF-Connecting-IP`.** A Cloudflare Worker can set this header on requests to servers that are not behind Cloudflare's proxy, according to the
+  [documentation](https://developers.cloudflare.com/fundamentals/reference/http-headers/). Those requests also come from Cloudflare, so
+  authenticate the connection if you use the address for access control.
+
+## Header aliases
 
 PHP and other CGI-style backends turn both `X-Real-Ip` and `X_Real_Ip` into `HTTP_X_REAL_IP`. For Go they are different headers, so the plugin
 overwrites the first and the second would reach the backend with the client's value. `aliasHeadersStrategy: delete` removes
@@ -222,7 +317,7 @@ They read `X-Real-Ip` and do not need the CDN's ranges:
 | Consumer | Configuration |
 |---|---|
 | traefik-geoblock | `ipHeaders: [x-real-ip]` |
-| CrowdSec bouncer | `ForwardedHeadersCustomName: X-Real-Ip`, with `ForwardedHeadersTrustedIPs` empty |
+| CrowdSec bouncer | Nothing, with `rewriteRemoteAddr: true`, if your version uses the address of the connection when its list of trusted IPs is empty. If it reads the header even then, `ForwardedHeadersCustomName: X-Real-Ip` |
 | ModSecurity CRS (nginx) | `REAL_IP_HEADER: X-Real-Ip`, and `SET_REAL_IP_FROM` with **Traefik's** address or network (the default, `127.0.0.1`, does not include it when it runs in another container) |
 | `ipAllowList`, `rateLimit` | Nothing, with `rewriteRemoteAddr: true` |
 | `inFlightReq` | `sourceCriterion.ipStrategy.depth: 0`, with `rewriteRemoteAddr: true` |
@@ -241,7 +336,7 @@ http:
             depth: 0      # 0 = req.RemoteAddr. An empty "ipStrategy: {}" is an error in the file provider
 ```
 
-The plugin does not modify `X-Forwarded-For`, so the backend still receives the part written by the client.
+The plugin does not modify `X-Forwarded-For`. If the entrypoint has `forwardedHeaders.trustedIPs`, the backend still receives the part written by the client.
 
 ## What `rewriteRemoteAddr` changes
 
@@ -251,8 +346,8 @@ which is why Traefik's native middlewares work without an `ipStrategy`.
 - The port becomes `0` (`203.0.113.7:0`), because the client's real port is not known. If the client is connected directly, nothing changes.
 - It requires `trustAll: false`. Otherwise any client could choose the address that `ipAllowList` checks, so the plugin refuses to start.
 - Middlewares that use `ipStrategy.depth` (greater than 0) or `excludedIPs` keep reading `X-Forwarded-For`. Remove those options.
-- Traefik adds `RemoteAddr` to the `X-Forwarded-For` it sends to the backend. With the rewrite, it adds the client instead of the CDN:
-  `1.1.1.1, 203.0.113.7` becomes `1.1.1.1, 203.0.113.7, 203.0.113.7`. A backend that counts positions from the right needs a review.
+- Traefik adds `RemoteAddr` to the `X-Forwarded-For` it sends to the backend. With the rewrite, it adds the client instead of the CDN.
+  If the entrypoint trusts the CDN, `1.1.1.1, 203.0.113.7` becomes `1.1.1.1, 203.0.113.7, 203.0.113.7`. A backend that counts positions from the right needs a review.
 - After the rewrite, no later component can know which CDN server made the connection. In the access log it is still in `ClientAddr`.
 
 ## What this plugin cannot fix
@@ -262,7 +357,8 @@ Entrypoint middlewares run **after** the router has been chosen, not before. The
 - **The `ClientIP()` matcher** in router rules compares against the address of the connection (the CDN). Use `ipAllowList` instead.
 - **Requests that match no router** (404) do not go through any middleware. In their log entries, `request_X-Real-Ip` is the value
   Traefik set (usually the CDN), not the client.
-- **`ClientHost` in the access log** is calculated before the middlewares, and contains the whole `X-Forwarded-For`, forged part included.
+- **`ClientHost` in the access log** is calculated before the middlewares, and contains the whole `X-Forwarded-For`, forged part included, or the
+  address of the CDN when Traefik deletes that header.
   Use `request_X-Real-Ip`:
 
   ```json
@@ -276,9 +372,9 @@ Entrypoint middlewares run **after** the router has been chosen, not before. The
 ## Checklist
 
 - [ ] The plugin is the first middleware of every public entrypoint.
-- [ ] `trustAll: false`, and `trustedIPs` contains only proxies you control or use. Avoid whole private ranges if clients can connect from them.
-- [ ] `forwardedHeaders.trustedIPs` has the same list.
-- [ ] `clientAddress` is the last entry of `processHeaders`. Without it, connections that do not come from a proxy get an empty header.
+- [ ] `trustAll: false`, and each source contains only proxies you control or use. Avoid whole private ranges if clients can connect from them.
+- [ ] The entrypoint has no `forwardedHeaders`, or the same list if you need `X-Forwarded-For`.
+- [ ] Without `sources`, `clientAddress` is the last entry of `processHeaders`. Otherwise, connections that do not come from a proxy get an empty header.
 - [ ] `aliasHeadersStrategy: delete` on the entrypoint.
 - [ ] Backends are not reachable without going through Traefik.
 - [ ] No downstream component reads `X-Forwarded-For` or has its own list of CDN ranges.
@@ -286,7 +382,7 @@ Entrypoint middlewares run **after** the router has been chosen, not before. The
 Quick test, from a machine that is not the CDN, straight to Traefik. The backend must receive your real address:
 
 ```bash
-curl https://your-origin/ -H 'True-Client-IP: 1.1.1.1' -H 'X-Forwarded-For: 1.1.1.1' -H 'X-Real-Ip: 1.1.1.1'
+curl https://your-origin/ -H 'True-Client-IP: 1.1.1.1' -H 'CF-Connecting-IP: 1.1.1.1' -H 'X-Forwarded-For: 1.1.1.1' -H 'X-Real-Ip: 1.1.1.1'
 ```
 
 Then repeat it through the CDN. The result must be the same.

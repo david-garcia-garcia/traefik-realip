@@ -391,7 +391,20 @@ try {
         @{ Name = "ipAllowList rejects another client"; Url = "http://localhost:8081/allowlist"
            Headers = @{ "X-Forwarded-For" = "203.0.113.7, 192.0.2.1" }; Status = 403 },
         @{ Name = "ipAllowList cannot be bypassed"; Url = "http://localhost:8082/allowlist"
-           Headers = @{ "True-Client-IP" = "203.0.113.7"; "X-Forwarded-For" = "203.0.113.7" }; Status = 403 }
+           Headers = @{ "True-Client-IP" = "203.0.113.7"; "X-Forwarded-For" = "203.0.113.7" }; Status = 403 },
+        # Several sources (8083 = the peer is the second source, 8084 = the peer is in none)
+        @{ Name = "Source reads only its header"; Url = "http://localhost:8083/"
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7"; "True-Client-IP" = "1.1.1.1"; "X-Real-IP" = "1.1.1.1" }; Match = "X-Real-Ip: 203\.0\.113\.7\s" },
+        @{ Name = "Backend gets a clean X-Forwarded-For"; Url = "http://localhost:8083/"
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7"; "X-Forwarded-For" = "1.1.1.1" }; Match = "X-Forwarded-For: 203\.0\.113\.7\s" },
+        @{ Name = "Source: ipAllowList sees the client"; Url = "http://localhost:8083/allowlist"
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7" }; Status = 200 },
+        @{ Name = "Source: other header is not used"; Url = "http://localhost:8083/allowlist"
+           Headers = @{ "True-Client-IP" = "203.0.113.7" }; Status = 403 },
+        @{ Name = "Direct traffic cannot use headers"; Url = "http://localhost:8084/allowlist"
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7"; "True-Client-IP" = "203.0.113.7" }; Status = 403 },
+        @{ Name = "Direct traffic uses the connection"; Url = "http://localhost:8084/"
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7" }; Match = "X-Real-Ip: (10|172|192)\."; NotMatch = "X-Real-Ip: 203\." }
     )
     foreach ($case in $entrypointCases) {
         $status = "FAILED"
