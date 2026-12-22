@@ -168,8 +168,8 @@ try {
     try {
         Write-Step "Test 1: Plugin functionality - X-Real-IP header should be set" "Info"
         $response = Invoke-WebRequest -Uri "http://localhost/" -TimeoutSec 10
-        # The plugin should be setting X-Real-IP header based on X-Forwarded-For (which Traefik sets automatically)
-        if ($response.Content -match "X-Real-Ip: ") {
+        # Traefik also sets X-Real-IP, so the diagnostics header is what shows that the plugin ran
+        if ($response.Content -match "X-Real-Ip-Diagnostics: source=gateway, ip=connection, reason=no-valid-header") {
             Write-Step "✓ Test 1 PASSED: Plugin is working - X-Real-IP header is set" "Success"
             $testResults += @{ Test = "Plugin Working"; Status = "PASSED" }
         } else {
@@ -264,7 +264,7 @@ try {
     try {
         Write-Step "Test 6: Disabled plugin should not modify headers" "Info"
         $response = Invoke-WebRequest -Uri "http://localhost/disabled" -Headers @{
-            "X-Forwarded-For" = "203.0.113.1"
+            "CF-Connecting-IP" = "203.0.113.1"
         } -TimeoutSec 10
         if ($response.Content -notmatch "X-Real-Ip: 203.0.113.1") {
             Write-Step "✓ Test 6 PASSED: Disabled plugin doesn't modify headers" "Success"
@@ -316,67 +316,9 @@ try {
         $testResults += @{ Test = "IPv6 Address"; Status = "FAILED" }
     }
     
-    # Test 9: Access log verification
-    try {
-        Write-Step "Test 9: Access log verification" "Info"
-        
-        # Make a request with a unique identifier to find it in logs
-        $uniqueId = [System.Guid]::NewGuid().ToString().Substring(0, 8)
-        $testIP = "203.0.113.100"
-        $response = Invoke-WebRequest -Uri "http://localhost/?test=$uniqueId" -Headers @{
-            "CF-Connecting-IP" = $testIP
-            "User-Agent" = "AccessLogTest-$uniqueId"
-        } -TimeoutSec 10
-        
-        # Wait a moment for log to be written
-        Start-Sleep -Seconds 2
-        
-        # Check if access log file exists and contains our test data
-        $logPath = "./logs/access.log"
-        if (Test-Path $logPath) {
-            $logContent = Get-Content $logPath -Raw
-            # Look for JSON format with our test data, X-Real-IP header, and X-Is-Trusted header
-            if ($logContent -match $uniqueId -and $logContent -match "X-Real-IP" -and $logContent -match $testIP -and $logContent -match "X-Is-Trusted") {
-                Write-Step "✓ Test 9 PASSED: Access log contains our test request, X-Real-IP and X-Is-Trusted headers" "Success"
-                $testResults += @{ Test = "Access Log"; Status = "PASSED" }
-            } else {
-                Write-Step "✗ Test 9 FAILED: Access log doesn't contain expected data" "Error"
-                Write-Host "Looking for: uniqueId=$uniqueId, testIP=$testIP, X-Real-IP header, X-Is-Trusted header" -ForegroundColor Yellow
-                Write-Host "Log content preview: $($logContent.Substring([Math]::Max(0, $logContent.Length - 1000)))" -ForegroundColor Yellow
-                $testResults += @{ Test = "Access Log"; Status = "FAILED" }
-            }
-        } else {
-            Write-Step "✗ Test 9 FAILED: Access log file not found at $logPath" "Error"
-            $testResults += @{ Test = "Access Log"; Status = "FAILED" }
-        }
-    }
-    catch {
-        Write-Step "✗ Test 9 FAILED: $($_.Exception.Message)" "Error"
-        $testResults += @{ Test = "Access Log"; Status = "FAILED" }
-    }
-    
-    # Test 10: ClientAddress synthetic header (fallback functionality)
-    try {
-        Write-Step "Test 10: ClientAddress synthetic header functionality" "Info"
-        $response = Invoke-WebRequest -Uri "http://localhost/fallback" -TimeoutSec 10
-        # This service is configured to use only clientAddress synthetic header
-        if ($response.Content -match "X-Real-Ip: ") {
-            Write-Step "✓ Test 10 PASSED: ClientAddress synthetic header works" "Success"
-            $testResults += @{ Test = "ClientAddress Synthetic"; Status = "PASSED" }
-        } else {
-            Write-Step "✗ Test 10 FAILED: ClientAddress synthetic header not working" "Error"
-            Write-Host "Response content: $($response.Content)" -ForegroundColor Yellow
-            $testResults += @{ Test = "ClientAddress Synthetic"; Status = "FAILED" }
-        }
-    }
-    catch {
-        Write-Step "✗ Test 10 FAILED: $($_.Exception.Message)" "Error"
-        $testResults += @{ Test = "ClientAddress Synthetic"; Status = "FAILED" }
-    }
-    
-    # Tests 11+: recommended setup, realip on the entrypoint (8081 = trusted peer, 8082 = untrusted peer)
+    # Tests 9+: recommended setup, realip on the entrypoint (8081 = trusted peer, 8082 = untrusted peer)
     $entrypointCases = @(
-        @{ Name = "RightmostUntrusted ignores forged XFF"; Url = "http://localhost:8081/"
+        @{ Name = "Forged X-Forwarded-For is ignored"; Url = "http://localhost:8081/"
            Headers = @{ "X-Forwarded-For" = "1.1.1.1, 203.0.113.7, 198.51.100.20" }; Match = "X-Real-Ip: 203\.0\.113\.7\s" },
         @{ Name = "True-Client-IP has priority"; Url = "http://localhost:8081/"
            Headers = @{ "True-Client-IP" = "203.0.113.9"; "X-Forwarded-For" = "203.0.113.7" }; Match = "X-Real-Ip: 203\.0\.113\.9\s" },
@@ -404,7 +346,13 @@ try {
         @{ Name = "Direct traffic cannot use headers"; Url = "http://localhost:8084/allowlist"
            Headers = @{ "CF-Connecting-IP" = "203.0.113.7"; "True-Client-IP" = "203.0.113.7" }; Status = 403 },
         @{ Name = "Direct traffic uses the connection"; Url = "http://localhost:8084/"
-           Headers = @{ "CF-Connecting-IP" = "203.0.113.7" }; Match = "X-Real-Ip: (10|172|192)\."; NotMatch = "X-Real-Ip: 203\." }
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7" }; Match = "X-Real-Ip: (10|172|192)\."; NotMatch = "X-Real-Ip: 203\." },
+        @{ Name = "Forged diagnostics are overwritten"; Url = "http://localhost:8083/"
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7"; "X-Real-IP-Diagnostics" = "source=forged" }
+           Match = "X-Real-Ip-Diagnostics: source=cloudflare, ip=CF-Connecting-IP\s"; NotMatch = "forged" },
+        # Only the CDN is accepted (8085 = the peer is not in its ranges)
+        @{ Name = "Direct traffic is rejected"; Url = "http://localhost:8085/"
+           Headers = @{ "True-Client-IP" = "203.0.113.7" }; Status = 470; NotMatch = "X-Real-Ip" }
     )
     foreach ($case in $entrypointCases) {
         $status = "FAILED"
@@ -421,6 +369,34 @@ try {
         }
         catch {
             Write-Host $_.Exception.Message -ForegroundColor Yellow
+        }
+        $testResults += @{ Test = $case.Name; Status = $status }
+    }
+
+    # The access log says how the client IP was chosen, also for the requests that realip rejects
+    $id = [System.Guid]::NewGuid().ToString().Substring(0, 8)
+    $logCases = @(
+        @{ Name = "Access log, source"; Port = 8083; Headers = @{ "CF-Connecting-IP" = "203.0.113.100" }; Status = 200
+           ClientIP = "^203\.0\.113\.100$"; Diagnostics = "source=cloudflare, ip=CF-Connecting-IP" },
+        @{ Name = "Access log, missing header"; Port = 8083; Headers = @{}; Status = 200
+           ClientIP = "^(10|172|192)\."; Diagnostics = "source=cloudflare, ip=connection, reason=no-valid-header" },
+        @{ Name = "Access log, direct"; Port = 8084; Headers = @{ "CF-Connecting-IP" = "1.1.1.1" }; Status = 200
+           ClientIP = "^(10|172|192)\."; Diagnostics = "source=direct, ip=connection" },
+        @{ Name = "Access log, rejected"; Port = 8085; Headers = @{ "True-Client-IP" = "1.1.1.1"; "X-Real-IP-Diagnostics" = "source=akamai" }; Status = 470
+           ClientIP = "^(10|172|192)\."; Diagnostics = "source=direct, ip=connection, action=rejected" }
+    )
+    foreach ($case in $logCases) {
+        Invoke-WebRequest -Uri "http://localhost:$($case.Port)/$id" -Headers $case.Headers -TimeoutSec 10 -SkipHttpErrorCheck | Out-Null
+    }
+    Start-Sleep -Seconds 2
+    $logEntries = @(Get-Content "./logs/access.log" | Where-Object { $_ -match "/$id" } | ForEach-Object { $_ | ConvertFrom-Json })
+    foreach ($case in $logCases) {
+        $status = "FAILED"
+        $entry = $logEntries | Where-Object { $_.RequestPort -eq $case.Port -and $_.'request_X-Real-Ip-Diagnostics' -eq $case.Diagnostics }
+        if (@($entry).Count -eq 1 -and $entry.DownstreamStatus -eq $case.Status -and $entry.'request_X-Real-Ip' -match $case.ClientIP) {
+            $status = "PASSED"
+        } else {
+            Write-Host "Expected '$($case.Diagnostics)' on port $($case.Port), found: $($logEntries | ConvertTo-Json -Compress)" -ForegroundColor Yellow
         }
         $testResults += @{ Test = $case.Name; Status = $status }
     }

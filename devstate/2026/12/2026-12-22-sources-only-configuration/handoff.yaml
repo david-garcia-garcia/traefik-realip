@@ -1,0 +1,15 @@
+issueKey: 2026-12-22-sources-only-configuration
+jobName: 2026-12-22-sources-only-configuration
+issueHost: local
+issueRef: none
+prHost: github
+ciHost: github
+repoSlug: traefik-realip
+destBranch: master
+localTests: passed
+requirement: requirement.md
+comments: none
+explore: explore.md
+change: configure-only-by-source
+pr: { id: 9, url: https://github.com/david-garcia-garcia/traefik-realip/pull/9 }
+qualify: qualified

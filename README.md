@@ -16,9 +16,8 @@ visitor ──► CDN ──► Traefik: realip ──► geoblock, CrowdSec, ra
 
 Without it, every middleware and every backend needs its own list of trusted proxies and its own way of reading `X-Forwarded-For`.
 
-> [!WARNING]
-> The defaults (`trustAll: true`, leftmost IP) **let the client choose its own IP**. They are kept for compatibility.
-> Always set `trustAll: false`, as in the examples below.
+> [!IMPORTANT]
+> Upgrading from `v1.0.0-beta.4` or earlier? The options have changed and the old ones no longer work. Read [Upgrading](#upgrading) first.
 
 ## Contents
 
@@ -26,8 +25,10 @@ Without it, every middleware and every backend needs its own list of trusted pro
 - [Choose your setup](#choose-your-setup)
 - [Options](#options)
 - [How the IP is chosen](#how-the-ip-is-chosen)
+- [Diagnostics](#diagnostics)
 - [Checks before production](#checks-before-production)
 - [Troubleshooting](#troubleshooting)
+- [Upgrading](#upgrading)
 - [Development](#development)
 
 For the reasons behind each recommendation, Kubernetes ConfigMaps, and the settings of each consumer, read the guide:
@@ -83,7 +84,7 @@ The IP ranges in the examples are not real. Use the ones that your provider publ
 
 ### CDNs and direct traffic
 
-`sources` ties each header to the proxies that are allowed to send it. It needs a version later than `v1.0.0-beta.4`.
+`sources` ties each header to the proxies that are allowed to send it:
 
 ```yaml
 http:
@@ -91,26 +92,25 @@ http:
     realip:
       plugin:
         realip:
-          trustAll: false
           rewriteRemoteAddr: true
           sources:
             - name: akamai
               trustedIPs:
                 - "198.51.100.0/24"
-              processHeaders:
-                - headerName: True-Client-IP
+              headers:
+                - True-Client-IP
             - name: cloudflare
               trustedIPs:
                 - "192.0.2.0/24"
-              processHeaders:
-                - headerName: CF-Connecting-IP
+              headers:
+                - CF-Connecting-IP
 ```
 
 | The connection comes from | Client IP |
 |---|---|
 | The Akamai ranges | `True-Client-IP`. Any other header is ignored |
 | The Cloudflare ranges | `CF-Connecting-IP`. Any other header is ignored |
-| Anywhere else | The address of the connection. Every header is ignored |
+| Anywhere else | The address of the connection. Every header is ignored. You can also [reject it](#only-the-cdn) |
 
 Traefik does not touch those two headers, so the entrypoint needs no `forwardedHeaders` settings and the ranges live only here.
 The CDN must connect to Traefik over HTTPS: without those settings, Traefik also ignores the `X-Forwarded-Proto` and `X-Forwarded-Host` of the CDN.
@@ -141,102 +141,106 @@ http:
     realip:
       plugin:
         realip:
-          trustAll: false
           rewriteRemoteAddr: true
           sources:
             - name: load-balancer
               trustedIPs:
                 - "198.51.100.0/24"
-              processHeaders:
-                - headerName: X-Forwarded-For
-                  strategy: RightmostUntrusted
+              headers:
+                - X-Forwarded-For
 ```
+
+The plugin reads the header from the right and skips the addresses in `trustedIPs`, so what the visitor writes on the left is never used.
+[Why the leftmost address is wrong](docs/client-ip.md#why-the-leftmost-ip-is-wrong).
+
+### Only the CDN
+
+If an entrypoint should only receive traffic from your CDN, reject everything else:
+
+```yaml
+          allowDirect: false
+          rejectStatusCode: 470     # optional, 403 by default
+```
+
+A code that nothing else uses makes these rejections easy to count. The [diagnostics header](#diagnostics) gives the reason in the access log.
+
+- **Keep the ranges up to date.** Visitors who arrive through a CDN server that is not in the list are rejected too.
+- **Health checks** sent straight to this entrypoint are rejected as well. Send them to another one.
 
 ## Options
 
 | Option | Default | Description |
 |---|---|---|
+| `sources` | none | Required. List of [sources](#sources) |
+| `clientIPHeader` | `X-Real-IP` | Header where the client IP is written. This is the one that your WAF and your application must read |
+| `rewriteRemoteAddr` | `false` | Also write the client IP in `RemoteAddr`, so that `rateLimit`, `ipAllowList` and other middlewares use it. [Details](docs/client-ip.md#what-rewriteremoteaddr-changes) |
+| `allowDirect` | `true` | `false` rejects the connections that match no source |
+| `rejectStatusCode` | `403` | Status code of those rejections, from 400 to 599 |
+| `diagnosticsHeader` | `X-Real-IP-Diagnostics` | Header where the plugin explains [how it chose the IP](#diagnostics). `""` disables it |
 | `enabled` | `true` | `false` passes every request through unchanged |
-| `headerName` | `X-Real-IP` | Header where the client IP is written |
-| `trustAll` | `true` | `true` believes the headers of any connection. **Set it to `false`** |
-| `sources` | none | List of [sources](#sources). Requires `trustAll: false`, and replaces `trustedIPs` and `processHeaders` |
-| `rewriteRemoteAddr` | `false` | Also write the client IP in `RemoteAddr`, so that `rateLimit`, `ipAllowList` and other middlewares use it. Requires `trustAll: false`. [Details](docs/client-ip.md#what-rewriteremoteaddr-changes) |
-| `forceOverwrite` | `true` | Write `headerName` even when no IP is found, so that a value sent by the client never survives |
-| `trustedHeader` | none | Header that receives `yes` or `no`: whether the connection came from a trusted proxy |
-| `trustedIPs` | none | Without `sources`: ranges of the trusted proxies. Required when `trustAll` is `false` |
-| `processHeaders` | see below | Without `sources`: [headers](#headers) to read, in order |
 
 ### Sources
 
 | Field | Description |
 |---|---|
-| `name` | Any text. It identifies the source in error messages |
+| `name` | Required. Letters, digits, `-` and `_`. It appears in the diagnostics header. `direct` is reserved |
 | `trustedIPs` | Required. CIDR ranges of the proxies |
-| `processHeaders` | Required. [Headers](#headers) to read when the connection comes from those ranges, in order |
+| `headers` | Required. Headers to read when the connection comes from those ranges, in order |
 
 `trustedIPs` is a list of CIDRs, or a block of text with one CIDR per line and `#` comments. That makes it possible to
 [read each list from a Kubernetes ConfigMap](docs/client-ip.md#kubernetes-ranges-in-a-configmap).
 
 If two sources contain the same address, the first one is used.
 
-### Headers
-
-| Field | Description |
-|---|---|
-| `headerName` | Header to read. `clientAddress` is a special name for the address of the connection |
-| `strategy` | `Depth` (default): the address at a fixed position. `RightmostUntrusted`: from the right, the first address that is not in `trustedIPs` |
-| `depth` | Position for `Depth`: `0` is the rightmost, `1` the second from the right, `-1` the leftmost. The default is `0` in `sources`. [Without `sources`](#without-sources), always write it |
-
-With `X-Forwarded-For: 1.1.1.1, 203.0.113.7, 198.51.100.20`, where the client wrote the first address and the last one is a trusted proxy:
-
-| Setting | Result |
-|---|---|
-| `strategy: RightmostUntrusted` | `203.0.113.7`, the client |
-| `depth: 0` | `198.51.100.20`, the proxy |
-| `depth: 1` | `203.0.113.7`, until the number of proxies changes |
-| `depth: -1` | `1.1.1.1`, **forged** |
-
-### Without sources
-
-One list of proxies and one list of headers is enough when every proxy sends the same headers:
-
-```yaml
-http:
-  middlewares:
-    realip:
-      plugin:
-        realip:
-          trustAll: false
-          rewriteRemoteAddr: true
-          trustedIPs:
-            - "198.51.100.0/24"
-          processHeaders:
-            - headerName: X-Forwarded-For
-              strategy: RightmostUntrusted
-            - headerName: clientAddress
-```
-
-- **Always end `processHeaders` with `clientAddress`.** It is what direct traffic uses. Without it, direct traffic gets an empty header.
-- **Always write `strategy` or `depth`.** An omitted `depth` is `-1`, the address that the client can forge, in the first four entries.
-- **In older versions of Traefik (v3.5.0, for example), a short list keeps the last entries of the default one**, which is `X-Forwarded-For`,
-  `X-Real-IP`, `CF-Connecting-IP`, `clientAddress`. Ending with `clientAddress` also avoids that, because later entries are never reached.
-
-None of this applies to `sources`.
-
 ## How the IP is chosen
 
-1. The plugin looks at the address of the connection, which cannot be forged.
-2. If it belongs to a source, or to `trustedIPs`, the headers configured for it are read in order. The first one with an address wins.
-3. If it does not, every header is ignored and the address of the connection is the client.
-4. The result is written in `headerName` and, with `rewriteRemoteAddr`, in `RemoteAddr`.
+1. The plugin looks at the address of the connection, which cannot be forged, and finds the first source that contains it.
+2. It reads the headers of that source, in order. In each one it starts at the right and takes the first address that is not in the `trustedIPs` of the source.
+   A header without a valid address is skipped.
+3. If no header is left, the client is the address of the connection.
+4. If no source contains the connection, it is direct traffic: every header is ignored, and the client is the address of the connection. With `allowDirect: false`, it is rejected.
 
-With `sources`, a value that is not an IP address is skipped, and the address of the connection is used when no header is left. Without `sources`, that only happens if
-`clientAddress` is in the list, and the `Depth` strategy copies the value without checking that it is an IP address.
+The result always replaces whatever the visitor sent in `clientIPHeader` and `diagnosticsHeader`.
+
+## Diagnostics
+
+`X-Real-IP-Diagnostics` explains each decision:
+
+| Value | Meaning |
+|---|---|
+| `source=akamai, ip=True-Client-IP` | The connection came from the `akamai` source, and the IP from that header |
+| `source=akamai, ip=connection, reason=no-valid-header` | It came from `akamai`, but without a valid header |
+| `source=direct, ip=connection` | It came from no source |
+| `source=direct, ip=connection, action=rejected` | The same, and `allowDirect: false` rejected it |
+
+To see it in the access log:
+
+```yaml
+accessLog:
+  format: json
+  fields:
+    headers:
+      names:
+        X-Real-IP: keep
+        X-Real-IP-Diagnostics: keep
+```
+
+```json
+{
+  "ClientAddr": "203.0.113.7:51234",
+  "DownstreamStatus": 470,
+  "request_X-Real-Ip": "203.0.113.7",
+  "request_X-Real-Ip-Diagnostics": "source=direct, ip=connection, action=rejected"
+}
+```
+
+It is meant for people and logs, not for making decisions. New keys may be added, so look for the one you need and ignore the rest and their order.
+Requests that match no router (404) never reach the plugin: in their log entries, this header is whatever the visitor sent.
 
 ## Checks before production
 
 - [ ] The plugin is the first middleware of every public entrypoint, and backends are only reachable through Traefik.
-- [ ] `trustAll` is `false`.
+- [ ] Entrypoints that should only receive CDN traffic have `allowDirect: false`.
 - [ ] The entrypoint has `aliasHeadersStrategy: delete`. Some backends read `X_Real_IP` as if it were `X-Real-IP`. [Details](docs/client-ip.md#header-aliases).
 - [ ] The CDN **overwrites** its header when the visitor sends it. In Akamai, disable *Allow Clients To Set True Client IP Header*.
 - [ ] The connection to Traefik is made by the CDN itself. An HTTP load balancer in between hides which CDN it was.
@@ -248,24 +252,66 @@ To test it, send forged headers straight to Traefik from your computer. The back
 curl https://your-origin/ -H 'True-Client-IP: 1.1.1.1' -H 'CF-Connecting-IP: 1.1.1.1' -H 'X-Forwarded-For: 1.1.1.1'
 ```
 
+With `allowDirect: false`, the answer must be the rejection code instead.
+
 ## Troubleshooting
 
-| Symptom | Likely cause |
+Start with the [diagnostics header](#diagnostics) in the access log.
+
+| Symptom | Diagnostics | Likely cause |
+|---|---|---|
+| The IP belongs to the CDN | `source=direct` | Its ranges are out of date |
+| The IP belongs to the CDN | `reason=no-valid-header` | The CDN does not send the configured header. With `X-Forwarded-For`, the entrypoint does not trust the proxy and Traefik deletes it. See [Only X-Forwarded-For](#only-x-forwarded-for) |
+| Visitors are rejected | `action=rejected` | They do not come through the CDN, or its ranges are out of date |
+| Routers stopped working after a change | None | The configuration is not valid. The Traefik log has the reason |
+| `rateLimit` or `ipAllowList` still use the CDN | Correct | `rewriteRemoteAddr` is not set, or the middleware has an `ipStrategy`. Remove it |
+| `ClientHost` in the access log is not the client | Correct | It is calculated before the plugin runs. Use `request_X-Real-Ip` instead |
+
+## Upgrading
+
+`v1.0.0-beta.4` and earlier trusted every connection by default and read the address that the client can forge. That is gone: `sources` is the only
+way to configure the plugin.
+
+**Change the configuration and the version together.** With the old options the plugin does not start, and the routers that use it stop being served.
+
+**Create one source for each CDN, with only the header that this CDN sets.** If you copy an old list with several CDNs into one source, a visitor
+who comes through one of them can send the header of the other. [Why](docs/client-ip.md#why-each-header-needs-its-own-ranges).
+
+| Before | Now |
 |---|---|
-| The IP belongs to the CDN | Its ranges are out of date, or the CDN does not send the configured header |
-| The IP belongs to the CDN, and you use `X-Forwarded-For` | The entrypoint does not trust the proxy, so Traefik deletes the header. See [Only X-Forwarded-For](#only-x-forwarded-for) |
-| The header is empty | Without `sources`, `clientAddress` is missing from `processHeaders` |
-| Routers stopped working after a change | The configuration is not valid. The Traefik log has the reason |
-| `rateLimit` or `ipAllowList` still use the CDN | `rewriteRemoteAddr` is not set, or the middleware has an `ipStrategy`. Remove it |
-| The access log shows the wrong client | `ClientHost` is calculated before the plugin runs. Log `X-Real-IP` instead, as below |
+| `trustedIPs` | `trustedIPs` of each source |
+| `processHeaders` | `headers` of each source, with only the names that its proxies set. Remove `clientAddress`: the address of the connection is always the last resort |
+| `trustAll: true` | List your proxies. Do not use `0.0.0.0/0`: every address counts as a proxy, so the leftmost one is used, and any visitor can write it |
+| `strategy`, `depth` | Nothing. Headers are always read from the right, skipping `trustedIPs`. If you used `depth` to skip proxies, add their ranges |
+| `headerName` | `clientIPHeader` |
+| `trustedHeader` | `diagnosticsHeader`, for logs only. It says which source it was instead of `yes` or `no` |
+| `forceOverwrite` | Nothing. The header is always written |
+
+Traefik ignores options that do not exist, so check these two by hand. In both cases, your backend would keep reading a header that **nobody
+overwrites any more, and that visitors can send**:
+
+- **A custom `headerName`.** Rename the option to `clientIPHeader`. Otherwise the IP goes to `X-Real-IP`.
+- **`trustedHeader`.** Backends must stop reading that header. If one still does, remove the header with the `headers` middleware of Traefik.
 
 ```yaml
-accessLog:
-  format: json
-  fields:
+# Before
+trustAll: false
+trustedIPs:
+  - "198.51.100.0/24"
+processHeaders:
+  - headerName: True-Client-IP
+    depth: 0
+  - headerName: clientAddress
+```
+
+```yaml
+# Now
+sources:
+  - name: akamai
+    trustedIPs:
+      - "198.51.100.0/24"
     headers:
-      names:
-        X-Real-IP: keep        # appears as request_X-Real-Ip
+      - True-Client-IP
 ```
 
 ## Development
