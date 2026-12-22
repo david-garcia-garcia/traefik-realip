@@ -39,7 +39,7 @@
       "at": null
     },
     "pullrequest": {
-      "work": false,
+      "work": true,
       "card": false,
       "at": null
     }
