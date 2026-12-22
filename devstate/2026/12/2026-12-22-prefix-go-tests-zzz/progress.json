@@ -34,7 +34,7 @@
       "at": null
     },
     "archive": {
-      "work": false,
+      "work": true,
       "card": false,
       "at": null
     },
