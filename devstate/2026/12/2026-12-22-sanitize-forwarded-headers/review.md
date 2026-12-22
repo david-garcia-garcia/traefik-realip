@@ -14,3 +14,8 @@ head: 6d629937494402fb1e0b412572cb04ae17678b64
 phase: propose
 verdict: in progress
 head: ca1fefb70a9f5c156ddeee4fc3800ffbc929e4c0
+
+## implement (2026-12-22)
+phase: implement
+verdict: in progress
+head: bb87ad779a47719ba215480a0521e2e42140bc3f
