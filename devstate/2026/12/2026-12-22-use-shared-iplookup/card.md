@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: d49517d
+Reviewed head: 4b33972
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -69,7 +69,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | d49517d1daf047543ac66273d7fdee0ab552596c | Card must match the branch you measured |
+| Reviewed head | 4b339720be9381fa0859af236b06c6ec038802c7 | Card must match the branch you measured |
 
 ### Stored data model
 None.
