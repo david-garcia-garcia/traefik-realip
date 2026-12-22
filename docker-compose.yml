@@ -8,14 +8,15 @@ services:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --entrypoints.web.address=:80
-      # Recommended setup: realip runs on the entrypoint. The peer of the tests is the Docker gateway, so
-      # "edge" trusts the private ranges (the CDN in this simulation) and "direct" does not trust the peer.
+      # realip runs on the entrypoint. The peer of the tests is the Docker gateway, so "edge" trusts the private
+      # ranges (the CDN in this simulation) and "direct" does not trust the peer. Traefik lets every X-Forwarded-*
+      # header through (insecure) and realip decides which ones to believe.
       - --entrypoints.edge.address=:8081
-      - --entrypoints.edge.forwardedheaders.trustedips=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      - --entrypoints.edge.forwardedheaders.insecure=true
       - --entrypoints.edge.http.aliasheadersstrategy=delete
       - --entrypoints.edge.http.middlewares=realip-edge@docker
       - --entrypoints.direct.address=:8082
-      - --entrypoints.direct.http.aliasheadersstrategy=delete
+      - --entrypoints.direct.forwardedheaders.insecure=true
       - --entrypoints.direct.http.middlewares=realip-direct@docker
       # Several sources on one entrypoint, without forwardedheaders settings. The Docker gateway plays the
       # Cloudflare edge in "mixed" and a direct visitor in "mixeddirect".
@@ -26,6 +27,11 @@ services:
       # Only the CDN is accepted. The Docker gateway is not in its ranges, so every request is rejected.
       - --entrypoints.cdnonly.address=:8085
       - --entrypoints.cdnonly.http.middlewares=realip-cdnonly@docker
+      # Like "direct", with TLS
+      - --entrypoints.directtls.address=:8086
+      - --entrypoints.directtls.forwardedheaders.insecure=true
+      - --entrypoints.directtls.http.tls=true
+      - --entrypoints.directtls.http.middlewares=realip-direct@docker
       - --log.level=DEBUG
       - --experimental.localPlugins.realip.moduleName=github.com/david-garcia-garcia/traefik-realip
       - --accesslog=true
@@ -45,6 +51,7 @@ services:
       - "8083:8083"  # HTTP, several sources, peer in the second one
       - "8084:8084"  # HTTP, several sources, peer in none
       - "8085:8085"  # HTTP, direct traffic rejected
+      - "8086:8086"  # HTTPS, untrusted peer
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - .:/plugins-local/src/github.com/david-garcia-garcia/traefik-realip:ro
@@ -106,10 +113,10 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.entrypoint.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.entrypoint.entrypoints=edge,direct,mixed,mixeddirect,cdnonly"
+      - "traefik.http.routers.entrypoint.entrypoints=edge,direct,mixed,mixeddirect,cdnonly,directtls"
       # Native middleware without ipStrategy: it reads the rewritten req.RemoteAddr
       - "traefik.http.routers.allowlist.rule=PathPrefix(`/allowlist`)"
-      - "traefik.http.routers.allowlist.entrypoints=edge,direct,mixed,mixeddirect,cdnonly"
+      - "traefik.http.routers.allowlist.entrypoints=edge,direct,mixed,mixeddirect,cdnonly,directtls"
       - "traefik.http.routers.allowlist.middlewares=only-client"
       - "traefik.http.middlewares.only-client.ipallowlist.sourcerange=203.0.113.0/24"
       - "traefik.http.middlewares.realip-edge.plugin.realip.rewriteRemoteAddr=true"

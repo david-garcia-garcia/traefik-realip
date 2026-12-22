@@ -259,6 +259,10 @@ func (d decision) diagnostics() string {
 func (p *Plugin) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	result := p.resolve(req)
 
+	if result.source == directSource {
+		resetForwardedHeaders(req, result.clientIP)
+	}
+
 	// Written before rejecting too: the access log reads the headers of the request when it ends.
 	req.Header.Set(p.clientIPHeader, result.clientIP)
 	if p.diagnosticsHeader != "" {
