@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: 2e20545
+Reviewed head: e9c72d7
 Owner decision: None.
 
 ## Review scores
@@ -68,7 +68,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 2e20545248ab2c289aa980787713d114b53421e4 | Card must match the branch you measured |
+| Reviewed head | e9c72d78b320d4268d39676965705e228b522c1c | Card must match the branch you measured |
 
 ### Stored data model
 None.
