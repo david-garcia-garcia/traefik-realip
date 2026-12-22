@@ -122,21 +122,50 @@ func TestResolutionValidation(t *testing.T) {
 	}
 }
 
-func TestIpLookupHelper_FamiliesAreIsolated(t *testing.T) {
-	helper, err := NewIpLookupHelper([]string{"2a02:26f0::/32", "38.0.0.0/8", "::ffff:10.0.0.0/104"})
+func TestIsTrustedIP(t *testing.T) {
+	cfg := recommendedConfig()
+	cfg.TrustedIPs = []string{
+		"2a02:26f0::/32", "38.0.0.0/8", "::ffff:10.0.0.0/104",
+		"192.168.0.0/16", "192.168.1.0/24", "203.0.113.7/32", "::1/128",
+	}
+	handler, err := New(context.Background(), http.NotFoundHandler(), cfg, pluginName)
 	if err != nil {
 		t.Fatal(err)
 	}
+	plugin := handler.(*Plugin)
+
 	for ip, want := range map[string]bool{
-		"2a02:26f0::1": true,
-		"42.2.38.240":  false, // the first 32 bits of 2a02:26f0::
-		"38.1.2.3":     true,
-		"2600:1400::1": false, // 0x26 = 38
-		"10.1.2.3":     true,
-		"11.1.2.3":     false,
+		"2a02:26f0::1":    true,
+		"2a02:26f1::1":    false,
+		"42.2.38.240":     false, // the first 32 bits of 2a02:26f0::
+		"38.1.2.3":        true,
+		"2600:1400::1":    false, // 0x26 = 38
+		"10.1.2.3":        true,  // IPv4-mapped CIDR
+		"::ffff:10.1.2.3": true,
+		"11.1.2.3":        false,
+		"192.168.1.255":   true, // both nested ranges
+		"192.168.2.1":     true, // only the wider range
+		"192.169.0.0":     false,
+		"203.0.113.7":     true,
+		"203.0.113.8":     false,
+		"::1":             true,
+		"::2":             false,
 	} {
-		if got, _, _ := helper.IsContained(net.ParseIP(ip)); got != want {
-			t.Errorf("IsContained(%s) = %v, want %v", ip, got, want)
+		if got := plugin.isTrustedIP(net.ParseIP(ip)); got != want {
+			t.Errorf("isTrustedIP(%s) = %v, want %v", ip, got, want)
+		}
+	}
+	if plugin.isTrustedIP(nil) {
+		t.Error("isTrustedIP(nil) = true, want false")
+	}
+}
+
+func TestInvalidTrustedIPs(t *testing.T) {
+	for _, entry := range []string{"invalid-cidr", "192.168.1.0/33", "2001:db8::/129", "192.168.1", "10.0.0.1"} {
+		cfg := recommendedConfig()
+		cfg.TrustedIPs = []string{entry}
+		if _, err := New(context.Background(), http.NotFoundHandler(), cfg, pluginName); err == nil {
+			t.Errorf("New accepted trustedIPs entry %q", entry)
 		}
 	}
 }

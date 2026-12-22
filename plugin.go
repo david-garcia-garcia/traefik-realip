@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"strings"
+
+	"github.com/david-garcia-garcia/traefik-middleware-utilities/iplookup"
 )
 
 const (
@@ -74,7 +76,7 @@ type Plugin struct {
 	forceOverwrite bool
 	rewriteRemote  bool
 	trustAll       bool
-	trustedIPs     *IpLookupHelper
+	trustedIPs     *iplookup.Helper
 	trustedHeader  string
 }
 
@@ -116,12 +118,13 @@ func New(ctx context.Context, next http.Handler, cfg *Config, name string) (http
 	}
 
 	// Initialize trusted IPs lookup helper
-	var trustedIPs *IpLookupHelper
+	var trustedIPs *iplookup.Helper
 	if len(trustedCIDRs) > 0 {
-		var err error
-		trustedIPs, err = NewIpLookupHelper(trustedCIDRs)
-		if err != nil {
-			return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", name, err)
+		trustedIPs = iplookup.New()
+		for _, cidr := range trustedCIDRs {
+			if err := trustedIPs.AddCIDR(cidr, ""); err != nil {
+				return nil, fmt.Errorf("%s: failed to parse trusted IPs: %w", name, err)
+			}
 		}
 	}
 
@@ -266,7 +269,7 @@ func (p *Plugin) isTrustedIP(ip net.IP) bool {
 	if p.trustedIPs == nil || ip == nil {
 		return false
 	}
-	trusted, _, err := p.trustedIPs.IsContained(ip)
+	trusted, _, _, err := p.trustedIPs.Contains(ip)
 	return err == nil && trusted
 }
 
