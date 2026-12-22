@@ -1,23 +1,27 @@
 ## Motivation
-Not yet.
+With `rewriteRemoteAddr`, the address of the connection becomes the client. After that, nothing in the request says which proxy it came through. Only the access log of Traefik keeps it.
+
+The guide also said that the CrowdSec bouncer may need no settings. Its current version reads `X-Forwarded-For` by default, where a visitor can write.
+
+Priority: P3 — the proxy address is lost after the rewrite; the access log still has it
 
 ## Implementation
-Not yet.
+The diagnostics header now ends with `peer`, the address of the connection. It is written on every request, so the format does not depend on the settings.
 
 ## What this changes
-**Operators.** None.
+**Operators.** The diagnostics header has a new key, for example `source=akamai, ip=True-Client-IP, peer=198.51.100.20`. The CrowdSec bouncer needs `ForwardedHeadersCustomName`. The guide also explains when `rewriteRemoteAddr` is needed, and how Traefik applies a ConfigMap change.
 
 **Admin users.** None.
 
-**Developers.** None.
+**Developers.** Backends can read the address of the proxy from that header.
 
 **End users.** None.
 
 ## Merge readiness
 In progress. 0 items remain.
 
-Priority: unknown — motivation not written
-Reviewed head: bdfe5a6
+Priority: P3 — the proxy address is lost after the rewrite; the access log still has it
+Reviewed head: 100b572
 Owner decision: None.
 
 ## Review scores
@@ -34,7 +38,7 @@ Owner decision: None.
 | Branch | 2026-12-22-diagnostics-peer pushed | `git` |
 | OpenSpec | add-peer-to-diagnostics | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/11 | pr-host |
-| CI | not seen | ci-host |
+| CI | not seen | caller omitted CI snapshot |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -59,7 +63,15 @@ None.
 None.
 
 ## Axis review
-None.
+[Standards](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_standards.md) — 0 total, 0 pending, 0 completed
+[Nitpicks](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_nitpicks.md) — 0 total, 0 pending, 0 completed
+[Spec](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_spec.md) — 0 total, 0 pending, 0 completed
+[Scope](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_scope.md) — 0 total, 0 pending, 0 completed
+[Security](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_security.md) — 0 total, 0 pending, 0 completed
+[Performance](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_performance.md) — 0 total, 0 pending, 0 completed
+[Dead](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_dead.md) — 0 total, 0 pending, 0 completed
+[Test coverage](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/devstate/2026/12/2026-12-22-diagnostics-peer/codereview_coverage.md) — 0 total, 0 pending, 0 completed
+
 
 ## Agent review details
 
@@ -68,7 +80,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | bdfe5a65cdc09a5c449efdf3d6079b036145b769 | Card must match the branch you measured |
+| Reviewed head | 100b572fd994bfcb8106c28a5eae5529585af937 | Card must match the branch you measured |
 
 ### Stored data model
 None.
