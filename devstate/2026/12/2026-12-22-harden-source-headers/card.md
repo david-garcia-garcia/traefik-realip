@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: ab488c6
+Reviewed head: 8f223a0
 Owner decision: None.
 
 ## Review scores
@@ -66,7 +66,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | ab488c6bb54ed82382cd9957d27df2e06750d0a1 | Card must match the branch you measured |
+| Reviewed head | 8f223a0f970015b8be71c140ce261a3a67b7605d | Card must match the branch you measured |
 
 ### Stored data model
 None.
