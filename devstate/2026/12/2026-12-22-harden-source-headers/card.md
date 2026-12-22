@@ -1,11 +1,26 @@
 ## Motivation
-Not yet.
+A design review ran the plugin in Traefik v3.8.3 and looked for ways to give a backend a forged address, and for choices that could not change after v1.0.0.
+
+The client IP that the plugin publishes could not be forged by a direct visitor. What surrounded it could:
+
+- With `forwardedHeaders.insecure`, a visitor who came through a CDN could send `X-Forwarded-Host` or `X-Forwarded-Tls-Client-Cert`, and the backend received it.
+- A direct visitor could send `True-Client-IP: 1.1.1.1`. The plugin ignored it, but the backend received it.
+- `allowdirects: false`, a misspelled option, was ignored, and the entrypoint kept accepting direct traffic.
+- `X-Real-IP` did not work as a source header. Traefik fills it with the address of the proxy when it is missing, so the proxy became the client and the next header was never read.
+
+Priority: P2 — backends that read those headers can be deceived; a load balancer that sends only one header gives a wrong client
 
 ## Implementation
-Not yet.
+Direct traffic and sources now go through one cleaning. It deletes the forwarded headers and the headers of all the sources, and calculates the basic ones from the connection. Each source lists in `keepForwardedHeaders` the ones that its proxies always overwrite.
+
+An `X-Real-IP` with the address of the connection counts as missing. Unknown options reach the plugin through a field that `mapstructure` fills with whatever matches nothing, and are an error.
+
+The source with the most specific range is selected. The routers that share a configuration share its ranges: with 300 routers and 600 ranges, Traefik answered after 0.4 s instead of 5.4 s, in one local measurement of each.
+
+An address in the ranges of a CDN is still skipped in `X-Forwarded-For`, although it can belong to a visitor, such as a Cloudflare Worker. The guide recommends the header of the CDN.
 
 ## What this changes
-**Operators.** None.
+**Operators.** Breaking. If TLS ends in the load balancer, its source needs `keepForwardedHeaders: [X-Forwarded-Proto]`. Unknown options and repeated ranges stop the routers that use them. With `rewriteRemoteAddr`, remove `ipStrategy.depth` and `excludedIPs` from other middlewares. New options: `requireHeader`, sources without `headers`, and addresses without a prefix.
 
 **Admin users.** None.
 
@@ -14,17 +29,17 @@ Not yet.
 **End users.** None.
 
 ## Merge readiness
-Ready for review. 1 items remain.
+In progress. 1 items remain.
 
-Priority: unknown — motivation not written
-Reviewed head: f3ccc03
+Priority: P2 — backends that read those headers can be deceived; a load balancer that sends only one header gives a wrong client
+Reviewed head: c193ce2
 Owner decision: None.
 
 ## Review scores
 | Measure | Result | What it means |
 | --- | --- | --- |
-| Overall readiness | 6/6 | Ready |
-| CI proof | 6/6 | succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51099877079 |
+| Overall readiness | 1/6 | Not ready |
+| CI proof | 1/6 | not seen |
 | Local tests proof | N/A | remote PR — CI proof covers this |
 | Review resolution | 6/6 | no open PR comments |
 
@@ -34,13 +49,16 @@ Owner decision: None.
 | Branch | 2026-12-22-harden-source-headers pushed | `git` |
 | OpenSpec | harden-source-headers | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/12 | pr-host |
-| CI | build 51099877079 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51099877079 | https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51099877079 |
+| CI | not seen | caller omitted CI snapshot |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
 ## Specs
 Worktree:
-- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/openspec/changes/harden-source-headers/proposal.md) — modified
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/openspec/changes/archive/2026-12-22-harden-source-headers/proposal.md) — modified
+
+Completed:
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/openspec/specs/core_realip_client-ip_sources/spec.md) — modified
 
 
 ## Deviations from the ask
@@ -51,7 +69,7 @@ None.
 
 
 ## How this fits together
-Ticket 2026-12-22-harden-source-headers on branch 2026-12-22-harden-source-headers targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/12; CI build 51099877079 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51099877079.
+Ticket 2026-12-22-harden-source-headers on branch 2026-12-22-harden-source-headers targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/12; CI not seen.
 
 ## Explore Decisions
 None.
@@ -60,16 +78,24 @@ None.
 None.
 
 ## Axis review
-None.
+[Standards](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_standards.md) — 0 total, 0 pending, 0 completed
+[Nitpicks](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_nitpicks.md) — 0 total, 0 pending, 0 completed
+[Spec](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_spec.md) — 2 total, 0 pending, 2 completed
+[Scope](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_scope.md) — 0 total, 0 pending, 0 completed
+[Security](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_security.md) — 1 total, 0 pending, 1 completed
+[Performance](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_performance.md) — 0 total, 0 pending, 0 completed
+[Dead](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_dead.md) — 0 total, 0 pending, 0 completed
+[Test coverage](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-harden-source-headers/devstate/2026/12/2026-12-22-harden-source-headers/codereview_coverage.md) — 1 total, 0 pending, 1 completed
+
 
 ## Agent review details
 
 ### Review metrics
 | Metric | Value | Why it matters |
 | --- | --- | --- |
-| Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
+| Specs in this PR | 0 added / 2 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | f3ccc03a525a05d2da71a10548a4d4379b465c39 | Card must match the branch you measured |
+| Reviewed head | c193ce290fb4beaf4717e618e946f616799e7eeb | Card must match the branch you measured |
 
 ### Stored data model
 None.

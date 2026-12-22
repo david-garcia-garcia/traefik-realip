@@ -1,6 +1,6 @@
 # Spec
 
-1. [wrong] Diagnostics in an address header — `plugin.go` `validateOutput` — `diagnosticsHeader: X-Real-IP` with another `clientIPHeader` broke "X-Real-IP SHALL be the client IP"
+1. [wrong] Diagnostics in an address header — `plugin.go` — `diagnosticsHeader: X-Real-IP` with another `clientIPHeader` broke "X-Real-IP SHALL be the client IP"
    Fix: Refuse a diagnostics header that is a forwarded header, or a variant of the client IP header
    Status: done
    Argument: `validateOutput` compares plain names, with two validation cases.
