@@ -11,5 +11,5 @@ requirement: requirement.md
 comments: none
 explore: explore.md
 change: reset-direct-forwarded-headers
-pr: none
+pr: { id: 10, url: https://github.com/david-garcia-garcia/traefik-realip/pull/10 }
 qualify: qualified
