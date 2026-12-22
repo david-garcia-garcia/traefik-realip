@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: 342a273
+Reviewed head: bdfe5a6
 Owner decision: None.
 
 ## Review scores
@@ -34,7 +34,7 @@ Owner decision: None.
 | Branch | 2026-12-22-diagnostics-peer pushed | `git` |
 | OpenSpec | add-peer-to-diagnostics | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/11 | pr-host |
-| CI | not seen | caller omitted CI snapshot |
+| CI | not seen | ci-host |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -68,7 +68,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 342a273a4192a77e17f0462d852eab82b22b8de0 | Card must match the branch you measured |
+| Reviewed head | bdfe5a65cdc09a5c449efdf3d6079b036145b769 | Card must match the branch you measured |
 
 ### Stored data model
 None.
