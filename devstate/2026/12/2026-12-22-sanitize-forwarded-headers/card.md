@@ -25,7 +25,7 @@ The choice is made once, before `RemoteAddr` is rewritten. `sources` does not st
 In progress. 1 items remain.
 
 Priority: P2 — visitors can choose their IP when two CDNs share an entrypoint; separate entrypoints avoid it
-Reviewed head: af79eff
+Reviewed head: 69c0427
 Owner decision: None.
 
 ## Review scores
@@ -48,7 +48,10 @@ Owner decision: None.
 
 ## Specs
 Worktree:
-- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-sanitize-forwarded-headers/openspec/changes/resolve-client-ip-by-source/proposal.md) — added
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-sanitize-forwarded-headers/openspec/changes/archive/2026-12-22-resolve-client-ip-by-source/proposal.md) — added
+
+Completed:
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-sanitize-forwarded-headers/openspec/specs/core_realip_client-ip_sources/spec.md) — added
 
 
 ## Deviations from the ask
@@ -83,9 +86,9 @@ None.
 ### Review metrics
 | Metric | Value | Why it matters |
 | --- | --- | --- |
-| Specs in this PR | 1 added / 0 modified | Same list as ## Specs |
+| Specs in this PR | 2 added / 0 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | af79eff1f7a3ce27c917aa62a9bb1e51ab137886 | Card must match the branch you measured |
+| Reviewed head | 69c0427269341a7ab5f552de7c1129c7355c9e3e | Card must match the branch you measured |
 
 ### Stored data model
 None.
