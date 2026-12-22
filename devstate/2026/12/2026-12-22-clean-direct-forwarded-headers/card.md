@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: 8aabb9b
+Reviewed head: 5af0bad
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -34,7 +34,7 @@ Owner decision: Required. See Explore Decisions.
 | Branch | 2026-12-22-clean-direct-forwarded-headers pushed | `git` |
 | OpenSpec | reset-direct-forwarded-headers | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/10 | pr-host |
-| CI | not seen | caller omitted CI snapshot |
+| CI | not seen | ci-host |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -71,7 +71,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 8aabb9ba1f37ff9cc923b58c22fb9e40006becd4 | Card must match the branch you measured |
+| Reviewed head | 5af0bad9a65ea4c7703546544549727c21eafc97 | Card must match the branch you measured |
 
 ### Stored data model
 None.
