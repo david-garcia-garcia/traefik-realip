@@ -352,7 +352,24 @@ try {
            Match = "X-Real-Ip-Diagnostics: source=cloudflare, ip=CF-Connecting-IP, peer=(10|172|192)\."; NotMatch = "forged" },
         # Only the CDN is accepted (8085 = the peer is not in its ranges)
         @{ Name = "Direct traffic is rejected"; Url = "http://localhost:8085/"
-           Headers = @{ "True-Client-IP" = "203.0.113.7" }; Status = 470; NotMatch = "X-Real-Ip" }
+           Headers = @{ "True-Client-IP" = "203.0.113.7" }; Status = 470; NotMatch = "X-Real-Ip" },
+        # A visitor of a source cannot forge the other headers, although the entrypoint has insecure
+        @{ Name = "Source: forged headers are deleted"; Url = "http://localhost:8081/"
+           Headers = @{ "True-Client-IP" = "203.0.113.7"; "X-Forwarded-For" = "1.1.1.1"; "X-Forwarded-Host" = "forged"; "X-Forwarded-Prefix" = "/forged"
+                        "X-Forwarded-Tls-Client-Cert" = "forged"; "X-Forwarded-Proto" = "https" }
+           Match = "X-Forwarded-For: 203\.0\.113\.7\s[\s\S]*X-Forwarded-Proto: http\s"; NotMatch = "forged|1\.1\.1\.1" },
+        @{ Name = "Headers of other sources are deleted"; Url = "http://localhost:8083/"
+           Headers = @{ "CF-Connecting-IP" = "203.0.113.7"; "True-Client-IP" = "1.1.1.1"; "X_Real_IP" = "1.1.1.1"; "X.Real.IP" = "1.1.1.1" }; NotMatch = "1\.1\.1\.1" },
+        @{ Name = "Direct traffic loses the source headers"; Url = "http://localhost:8084/"
+           Headers = @{ "CF-Connecting-IP" = "1.1.1.1"; "True-Client-IP" = "1.1.1.1" }; NotMatch = "1\.1\.1\.1" },
+        # Load balancer (8087). Traefik fills X-Real-IP with the peer when it is missing
+        @{ Name = "X-Real-IP of a load balancer"; Url = "http://localhost:8087/"
+           Headers = @{ "Host" = "app.example.com"; "X-Real-IP" = "203.0.113.7"; "X-Forwarded-Proto" = "https" }
+           Match = "X-Forwarded-For: 203\.0\.113\.7, [\s\S]*X-Forwarded-Port: 443\s[\s\S]*X-Forwarded-Proto: https\s[\s\S]*source=lb, ip=X-Real-IP" },
+        @{ Name = "X-Forwarded-For without X-Real-IP"; Url = "http://localhost:8087/"
+           Headers = @{ "X-Forwarded-For" = "203.0.113.7" }; Match = "X-Real-Ip: 203\.0\.113\.7\s[\s\S]*source=lb, ip=X-Forwarded-For" },
+        @{ Name = "Required header is missing"; Url = "http://localhost:8087/"; Headers = @{}; Status = 403 },
+        @{ Name = "Misspelled option is not served"; Url = "http://localhost:8088/"; Headers = @{}; Status = 404 }
     )
     foreach ($case in $entrypointCases) {
         $status = "FAILED"

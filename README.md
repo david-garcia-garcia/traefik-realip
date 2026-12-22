@@ -17,7 +17,7 @@ visitor ──► CDN ──► Traefik: realip ──► geoblock, CrowdSec, ra
 Without it, every middleware and every backend needs its own list of trusted proxies and its own way of reading `X-Forwarded-For`.
 
 > [!IMPORTANT]
-> Upgrading from `v1.0.0-beta.4` or earlier? The options have changed and the old ones no longer work. Read [Upgrading](#upgrading) first.
+> Upgrading from any beta? Some configurations need changes. Read [Upgrading](#upgrading) first.
 
 ## Contents
 
@@ -113,12 +113,12 @@ http:
 | Anywhere else | The address of the connection. Every header is ignored. You can also [reject it](#only-the-cdn) |
 
 Traefik does not touch those two headers, so the entrypoint needs no `forwardedHeaders` settings and the ranges live only here.
-Without those settings, the CDN must connect to Traefik over HTTPS: Traefik ignores the `X-Forwarded-Proto` and `X-Forwarded-Host` of the CDN.
+The CDN must connect to Traefik over HTTPS, because its `X-Forwarded-Proto` and `X-Forwarded-Host` are ignored.
 See [what this setup requires](docs/client-ip.md#recommended-setup).
 
 ### Only X-Forwarded-For
 
-Traefik deletes `X-Forwarded-For` before the plugin can read it. `insecure: true` turns that off, and the plugin decides who to believe instead:
+This is also the setup for a load balancer that sends `X-Real-IP`. Traefik deletes both headers before the plugin can read them. `insecure: true` turns that off, and the plugin decides who to believe instead:
 
 ```yaml
 # Static configuration
@@ -147,10 +147,13 @@ http:
                 - "198.51.100.0/24"
               headers:
                 - X-Forwarded-For
+              # Only if the load balancer ends TLS and always overwrites this header:
+              # keepForwardedHeaders:
+              #   - X-Forwarded-Proto
 ```
 
-Connections that match no source lose the `X-Forwarded-*` headers they bring, as they would without `insecure`. The ranges are only in the plugin, so they can
-change without restarting Traefik. [What `insecure` leaves uncovered](docs/client-ip.md#what-insecure-leaves-uncovered).
+The `X-Forwarded-*` headers that arrive are deleted, as they would be without `insecure`, except the ones in `keepForwardedHeaders`. The ranges are only in the
+plugin, so they can change without restarting Traefik. [What `insecure` leaves uncovered](docs/client-ip.md#what-insecure-leaves-uncovered).
 
 The plugin reads the header from the right and skips the addresses in `trustedIPs`, so what the visitor writes on the left is never used.
 [Why the leftmost address is wrong](docs/client-ip.md#why-the-leftmost-ip-is-wrong).
@@ -167,7 +170,14 @@ If an entrypoint should only receive traffic from your CDN, reject everything el
 A code that nothing else uses makes these rejections easy to count. The [diagnostics header](#diagnostics) gives the reason in the access log.
 
 - **Keep the ranges up to date.** Visitors who arrive through a CDN server that is not in the list are rejected too.
-- **Health checks** sent straight to this entrypoint are rejected as well. Send them to another one.
+- **Health checks** and offices that connect straight to this entrypoint are rejected as well. To accept them, add a source without `headers`:
+
+  ```yaml
+            - name: office
+              trustedIPs:
+                - "203.0.113.50"
+  ```
+- **Requests of the CDN without its header** are accepted with the address of the CDN. To reject them too, set `requireHeader: true` in its source.
 
 ## Options
 
@@ -186,24 +196,30 @@ A code that nothing else uses makes these rejections easy to count. The [diagnos
 | Field | Description |
 |---|---|
 | `name` | Required. Letters, digits, `-` and `_`. It appears in the diagnostics header. `direct` is reserved |
-| `trustedIPs` | Required. CIDR ranges of the proxies |
-| `headers` | Required. Headers to read when the connection comes from those ranges, in order |
+| `trustedIPs` | Required. CIDR ranges, or single addresses, of the proxies |
+| `headers` | Headers to read when the connection comes from those ranges, in order. Without any, the client is the address of the connection |
+| `requireHeader` | `true` rejects the requests without a valid address in `headers`, with `rejectStatusCode`. `false` by default |
+| `keepForwardedHeaders` | `X-Forwarded-*` headers that reach the backend as they arrive. List only the ones that these proxies always overwrite. None by default |
 
-`trustedIPs` is a list of CIDRs, or a block of text with one CIDR per line and `#` comments. That makes it possible to
+`trustedIPs` is a list of CIDRs, or a block of text with one range per line and `#` comments. That makes it possible to
 [read each list from a Kubernetes ConfigMap](docs/client-ip.md#kubernetes-ranges-in-a-configmap).
 
-If two sources contain the same address, the first one is used.
+If two sources contain the same address, the one with the most specific range is used. The same range in two sources is an error, and so is an option that does not exist.
 
 ## How the IP is chosen
 
-1. The plugin looks at the address of the connection, which cannot be forged, and finds the first source that contains it.
+1. The plugin looks at the address of the connection, which cannot be forged, and finds the source that contains it.
 2. It reads the headers of that source, in order. In each one it starts at the right and takes the first address that is not in the `trustedIPs` of the source.
    A header without a valid address is skipped.
-3. If no header is left, the client is the address of the connection.
+3. If no header is left, the client is the address of the connection. With `requireHeader: true`, the request is rejected.
 4. If no source contains the connection, it is direct traffic: every header is ignored, and the client is the address of the connection. With `allowDirect: false`, it is rejected.
-   The `X-Forwarded-*` headers that Traefik manages are deleted, and `Proto`, `Host` and `Port` are calculated again from the connection.
 
-The result always replaces whatever the visitor sent in `clientIPHeader` and `diagnosticsHeader`.
+Then it cleans the request, so that the backend only receives headers that it can believe:
+
+- `clientIPHeader`, `diagnosticsHeader` and `X-Real-IP` are always overwritten.
+- The headers of the sources are deleted, except the one that gave the IP.
+- The `X-Forwarded-*` headers that Traefik manages are deleted, except those in `keepForwardedHeaders`. `Proto`, `Host` and `Port` are calculated again from the connection.
+- Names that a backend may confuse with these ones, such as `X_Real_IP`, are deleted.
 
 ## Diagnostics
 
@@ -213,6 +229,8 @@ The result always replaces whatever the visitor sent in `clientIPHeader` and `di
 |---|---|
 | `source=akamai, ip=True-Client-IP, peer=198.51.100.20` | The connection came from the `akamai` source, and the IP from that header |
 | `source=akamai, ip=connection, reason=no-valid-header, peer=198.51.100.20` | It came from `akamai`, but without a valid header |
+| `source=akamai, ip=connection, reason=no-valid-header, action=rejected, peer=198.51.100.20` | The same, and `requireHeader: true` rejected it |
+| `source=office, ip=connection, peer=203.0.113.50` | It came from a source without `headers` |
 | `source=direct, ip=connection, peer=203.0.113.7` | It came from no source |
 | `source=direct, ip=connection, action=rejected, peer=203.0.113.7` | The same, and `allowDirect: false` rejected it |
 
@@ -248,7 +266,7 @@ Requests that match no router (404) never reach the plugin: in their log entries
 - [ ] The plugin is the first middleware of every public entrypoint, and backends are only reachable through Traefik.
 - [ ] Entrypoints with `forwardedHeaders.insecure: true` always have the plugin. Without it, anyone can forge `X-Forwarded-*`.
 - [ ] Entrypoints that should only receive CDN traffic have `allowDirect: false`.
-- [ ] The entrypoint has `aliasHeadersStrategy: delete`. Some backends read `X_Real_IP` as if it were `X-Real-IP`. [Details](docs/client-ip.md#header-aliases).
+- [ ] The entrypoint has `aliasHeadersStrategy: delete`. The plugin deletes the variants of its own headers, but not those of others, such as `X_Auth_User`. [Details](docs/client-ip.md#header-aliases).
 - [ ] The CDN **overwrites** its header when the visitor sends it. In Akamai, disable *Allow Clients To Set True Client IP Header*.
 - [ ] The connection to Traefik is made by the CDN itself. An HTTP load balancer in between hides which CDN it was.
 - [ ] If anyone could point their own CDN account at your server, authenticate the CDN with mTLS or a secret header. Its ranges are shared by all its customers.
@@ -268,13 +286,25 @@ Start with the [diagnostics header](#diagnostics) in the access log.
 | Symptom | Diagnostics | Likely cause |
 |---|---|---|
 | The IP belongs to the CDN | `source=direct` | Its ranges are out of date |
-| The IP belongs to the CDN | `reason=no-valid-header` | The CDN does not send the configured header. With `X-Forwarded-For`, Traefik deletes it because the entrypoint does not have `insecure: true`. See [Only X-Forwarded-For](#only-x-forwarded-for) |
-| Visitors are rejected | `action=rejected` | They do not come through the CDN, or its ranges are out of date |
+| The IP belongs to the CDN | `reason=no-valid-header` | The CDN does not send the configured header. With `X-Forwarded-For` or `X-Real-IP`, Traefik deletes it because the entrypoint does not have `insecure: true`. See [Only X-Forwarded-For](#only-x-forwarded-for) |
+| Visitors are rejected | `source=direct`, `action=rejected` | They do not come through the CDN, or its ranges are out of date |
+| Visitors are rejected | `reason=no-valid-header, action=rejected` | The CDN does not send the configured header, and its source has `requireHeader` |
+| The backend creates `http://` links, or redirects forever | Correct | TLS ends in the load balancer. Add `X-Forwarded-Proto` to its `keepForwardedHeaders` |
 | Routers stopped working after a change | None | The configuration is not valid. The Traefik log has the reason |
 | `rateLimit` or `ipAllowList` still use the CDN | Correct | `rewriteRemoteAddr` is not set, or the middleware has an `ipStrategy`. Remove it |
 | `ClientHost` in the access log is not the client | Correct | It is calculated before the plugin runs. Use `request_X-Real-Ip` instead |
 
 ## Upgrading
+
+### From v1.0.0-beta.5
+
+- **The `X-Forwarded-*` headers of a source no longer reach the backend.** If TLS ends in your load balancer, add `X-Forwarded-Proto` to the
+  `keepForwardedHeaders` of its source. Do the same with any other that your backend needs, but only if the proxy always overwrites it.
+- **The backend only receives the source header that gave the IP.** If it read another one, such as `CF-Connecting-IP` on direct traffic, it must read `X-Real-IP`.
+- **An option that does not exist is an error.** Before, Traefik ignored it. The routers that use the plugin stop being served, and the Traefik log names the option.
+- **The most specific range selects the source**, instead of the first one. The same range in two sources is an error.
+
+### From v1.0.0-beta.4 or earlier
 
 `v1.0.0-beta.4` and earlier trusted every connection by default and read the address that the client can forge. That is gone: `sources` is the only
 way to configure the plugin.
@@ -294,11 +324,8 @@ who comes through one of them can send the header of the other. [Why](docs/clien
 | `trustedHeader` | `diagnosticsHeader`, for logs only. It says which source it was instead of `yes` or `no` |
 | `forceOverwrite` | Nothing. The header is always written |
 
-Traefik ignores options that do not exist, so check these two by hand. In both cases, your backend would keep reading a header that **nobody
-overwrites any more, and that visitors can send**:
-
-- **A custom `headerName`.** Rename the option to `clientIPHeader`. Otherwise the IP goes to `X-Real-IP`.
-- **`trustedHeader`.** Backends must stop reading that header. If one still does, remove the header with the `headers` middleware of Traefik.
+The plugin does not start while an old option is left, and the error names it. After removing `trustedHeader`, check your backends: visitors can send that header,
+and **nobody overwrites it any more**. They must stop reading that header. If one still does, remove the header with the `headers` middleware of Traefik.
 
 ```yaml
 # Before

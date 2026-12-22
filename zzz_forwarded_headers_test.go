@@ -13,13 +13,13 @@ func forgedHeaders() http.Header {
 	for name := range forwardedHeaders {
 		forged[name] = []string{"forged"}
 	}
-	for _, alias := range []string{"X_Forwarded_Proto", "X-Forwarded_Host", "X_Real_Ip", "X_Forwarded_Server"} {
+	for _, alias := range []string{"X_Forwarded_Proto", "X-Forwarded_Host", "X_Real_Ip", "X.Real.Ip", "X~Real~Ip", "X_Forwarded_Server"} {
 		forged[alias] = []string{"forged"}
 	}
 	return forged
 }
 
-func TestResetForwardedHeaders(t *testing.T) {
+func TestCleanDirectHeaders(t *testing.T) {
 	tests := []struct {
 		name   string
 		host   string
@@ -58,7 +58,7 @@ func TestResetForwardedHeaders(t *testing.T) {
 				delete(req.Header, "X-Scheme")
 			}
 
-			resetForwardedHeaders(req, "203.0.113.7")
+			(&Plugin{}).cleanHeaders(req, decision{clientIP: "203.0.113.7", peer: "203.0.113.7", source: directSource})
 			if !reflect.DeepEqual(req.Header, want) {
 				t.Errorf("headers = %v, want %v", req.Header, want)
 			}
@@ -92,14 +92,58 @@ func TestForwardedHeadersBySource(t *testing.T) {
 		}
 	})
 
-	t.Run("the headers of a source are kept", func(t *testing.T) {
-		for _, trueClientIP := range []string{"203.0.113.7", "garbage"} {
-			headers := http.Header{"True-Client-Ip": {trueClientIP}, "X-Forwarded-Proto": {"https"}, "X-Forwarded-For": {"203.0.113.7"}, "X-Forwarded-Host": {"example.com"}}
-			received, _, _ := serve(t, cfg, akamaiPeer, headers)
-			for name, values := range headers {
-				if got := received.Header.Values(name); !reflect.DeepEqual(got, values) {
-					t.Errorf("%s = %q, want %q", name, got, values)
-				}
+	forged := http.Header{
+		"True-Client-Ip": {"203.0.113.7"}, "Cf-Connecting-Ip": {"1.1.1.1"}, "X-Real-Ip": {"1.1.1.1"},
+		"X-Forwarded-For": {"1.1.1.1, 203.0.113.7"}, "X-Forwarded-Host": {"evil.test"}, "X-Forwarded-Prefix": {"/evil"},
+		"X-Forwarded-Proto": {"https"}, "X-Forwarded-Tls-Client-Cert": {"forged"},
+		"X_client_ip": {"1.1.1.1"}, "X.real.ip.diagnostics": {"forged"}, "True_client_ip": {"1.1.1.1"},
+	}
+	reset := func() http.Header {
+		return http.Header{
+			"True-Client-Ip": {"203.0.113.7"}, "X-Real-Ip": {"203.0.113.7"}, "X-Client-Ip": {"203.0.113.7"},
+			"X-Real-Ip-Diagnostics": {"source=akamai, ip=True-Client-IP, peer=198.51.100.10"},
+			"X-Forwarded-Proto":     {"http"}, "X-Forwarded-Port": {"80"}, "X-Forwarded-Host": {"example.com"},
+		}
+	}
+	check := func(t *testing.T, cfg *Config, want http.Header) {
+		t.Helper()
+		if received, _, _ := serve(t, cfg, akamaiPeer, forged); !reflect.DeepEqual(received.Header, want) {
+			t.Errorf("headers = %v\nwant %v", received.Header, want)
+		}
+	}
+
+	t.Run("source", func(t *testing.T) { check(t, cfg, reset()) })
+
+	t.Run("source without rewriteRemoteAddr", func(t *testing.T) {
+		notRewriting := testConfig()
+		notRewriting.ClientIPHeader, notRewriting.RewriteRemoteAddr = "X-Client-IP", false
+		want := reset()
+		want["X-Forwarded-For"] = []string{"203.0.113.7"}
+		check(t, notRewriting, want)
+	})
+
+	t.Run("source that keeps some", func(t *testing.T) {
+		keeping := testConfig()
+		keeping.ClientIPHeader = "X-Client-IP"
+		keeping.Sources[0].KeepForwardedHeaders = []string{"x-forwarded-proto", " X-Forwarded-For"}
+		want := reset()
+		want["X-Forwarded-Proto"], want["X-Forwarded-Port"] = []string{"https"}, []string{"443"}
+		want["X-Forwarded-For"] = forged["X-Forwarded-For"]
+		check(t, keeping, want)
+	})
+
+	t.Run("source without a valid header", func(t *testing.T) {
+		received, _, _ := serve(t, cfg, akamaiPeer, http.Header{"True-Client-Ip": {"garbage"}})
+		if got, ok := received.Header["True-Client-Ip"]; ok {
+			t.Errorf("True-Client-IP = %q, want none", got)
+		}
+	})
+
+	t.Run("direct traffic loses the headers of the sources", func(t *testing.T) {
+		received, _, _ := serve(t, cfg, directPeer, forged)
+		for _, name := range []string{"True-Client-Ip", "True_client_ip", "Cf-Connecting-Ip", "X_client_ip"} {
+			if got, ok := received.Header[name]; ok {
+				t.Errorf("%s = %q, want none", name, got)
 			}
 		}
 	})
