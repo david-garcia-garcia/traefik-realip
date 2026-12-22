@@ -40,15 +40,19 @@ The plugin SHALL take from each header the first address, starting from the righ
 - **THEN** the client IP is `203.0.113.7`
 
 ### Requirement: Decisions are explained
-The plugin SHALL write in `diagnosticsHeader` the source, where the IP came from, and whether the request was rejected. The value SHALL NOT contain text sent by the client.
+The plugin SHALL write in `diagnosticsHeader` the source, where the IP came from, whether the request was rejected, and the address of the connection. The value SHALL NOT contain text sent by the client.
 
 #### Scenario: Rejected request in the access log
 - **WHEN** a direct request is rejected
-- **THEN** the header in the access log is `source=direct, ip=connection, action=rejected`
+- **THEN** the header in the access log is `source=direct, ip=connection, action=rejected, peer=` followed by the address of the connection
 
 #### Scenario: Forged diagnostics
 - **WHEN** a request arrives with its own value in `diagnosticsHeader`
 - **THEN** the plugin replaces it
+
+#### Scenario: Proxy after the rewrite
+- **WHEN** `rewriteRemoteAddr` is `true` and a request arrives from `198.51.100.20`, an address of a source, with a valid header
+- **THEN** the diagnostics header ends with `peer=198.51.100.20`
 
 ### Requirement: Unsafe or ambiguous configurations do not start
 The plugin SHALL refuse to start without sources, or when a source has no unique name, no ranges or no headers.
