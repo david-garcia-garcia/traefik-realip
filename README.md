@@ -178,6 +178,7 @@ A code that nothing else uses makes these rejections easy to count. The [diagnos
                 - "203.0.113.50"
   ```
 - **Requests of the CDN without its header** are accepted with the address of the CDN. To reject them too, set `requireHeader: true` in its source.
+  It also rejects the health checks of a load balancer that arrive without the header.
 
 ## Options
 

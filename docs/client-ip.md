@@ -221,6 +221,9 @@ http:
 - **The list must cover every server the proxy adds to the header.** If `X-Real-Ip` shows addresses of the CDN, ranges are missing.
 - The backend receives `X-Forwarded-For` with the client IP, without the part written by the visitor.
 - **`X-Real-IP` works the same way**: list it in `headers` if the load balancer sends it. Traefik also deletes it without `insecure`.
+  When it is missing, Traefik writes the address of the connection in it, with `insecure` too. The plugin treats that value as a missing header.
+- **`requireHeader: true` also rejects the health checks of the load balancer** if they arrive without the header, or with its own address in `X-Real-IP`.
+  Send them to another entrypoint, or leave `requireHeader` off.
 
 If you can, ask for the CDN to send its own header. Then the entrypoint does not need `insecure`.
 
@@ -378,6 +381,8 @@ http:
 ```
 
 With `X-Forwarded-For` in `keepForwardedHeaders`, the backend receives the whole chain, including the part written by the client.
+With `rewriteRemoteAddr` too, the client is repeated at the end, because Traefik adds `RemoteAddr`: `1.1.1.1, 203.0.113.7` becomes
+`1.1.1.1, 203.0.113.7, 203.0.113.7`. A backend that counts positions from the right needs a review.
 
 ## What `rewriteRemoteAddr` changes
 
