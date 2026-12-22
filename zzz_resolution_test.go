@@ -1,210 +1,150 @@
 package traefik_realip
 
 import (
-	"context"
-	"net"
 	"net/http"
-	"net/http/httptest"
-	"reflect"
-	"strings"
 	"testing"
 )
 
-// Documentation ranges standing in for the CDN edge servers.
-var edgeRanges = []string{"198.51.100.0/24", "2001:db8:ed9e::/48"}
-
-func recommendedConfig() *Config {
-	cfg := CreateConfig()
-	cfg.TrustAll = false
-	cfg.TrustedIPs = edgeRanges
-	cfg.RewriteRemoteAddr = true
-	cfg.ProcessHeaders = []HeaderConfig{
-		{HeaderName: "True-Client-IP"},
-		{HeaderName: "X-Forwarded-For", Strategy: StrategyRightmostUntrusted},
-		{HeaderName: "clientAddress"},
-	}
-	return cfg
+type resolutionCase struct {
+	name        string
+	cfg         *Config
+	peer        string
+	headers     http.Header
+	clientIP    string
+	remoteAddr  string
+	diagnostics string
 }
 
-// resolve returns the X-Real-IP header and the RemoteAddr seen by the next handler.
-func resolve(t *testing.T, cfg *Config, peer string, headers http.Header) (string, string) {
+func runResolutionCases(t *testing.T, tests []resolutionCase) {
 	t.Helper()
-	var realIP, remoteAddr string
-	next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		realIP, remoteAddr = r.Header.Get("X-Real-IP"), r.RemoteAddr
-	})
-	handler, err := New(context.Background(), next, cfg, pluginName)
-	if err != nil {
-		t.Fatalf("New: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			received, _, _ := serve(t, tt.cfg, tt.peer, tt.headers)
+			if received == nil {
+				t.Fatal("the next handler was not called")
+			}
+			if got := received.Header.Values("X-Real-IP"); len(got) != 1 || got[0] != tt.clientIP {
+				t.Errorf("X-Real-IP = %q, want %q", got, tt.clientIP)
+			}
+			if received.RemoteAddr != tt.remoteAddr {
+				t.Errorf("RemoteAddr = %q, want %q", received.RemoteAddr, tt.remoteAddr)
+			}
+			if got := received.Header.Values("X-Real-IP-Diagnostics"); len(got) != 1 || got[0] != tt.diagnostics {
+				t.Errorf("X-Real-IP-Diagnostics = %q, want %q", got, tt.diagnostics)
+			}
+		})
 	}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.RemoteAddr = peer
-	for name, values := range headers {
-		for _, value := range values {
-			req.Header.Add(name, value)
-		}
-	}
-	handler.ServeHTTP(httptest.NewRecorder(), req)
-	return realIP, remoteAddr
 }
 
-func TestResolution(t *testing.T) {
-	const edge = "198.51.100.10:443"
+func TestSources(t *testing.T) {
+	headers := func(trueClientIP, cfConnectingIP string) http.Header {
+		h := http.Header{"X-Forwarded-For": {"1.1.1.1"}, "X-Real-Ip": {"1.1.1.1"}, "X-Real-Ip-Diagnostics": {"source=forged"}}
+		if trueClientIP != "" {
+			h.Set("True-Client-IP", trueClientIP)
+		}
+		if cfConnectingIP != "" {
+			h.Set("CF-Connecting-IP", cfConnectingIP)
+		}
+		return h
+	}
+	fallback := testConfig()
+	fallback.Sources[0].Headers = []string{"True-Client-IP", "X-Forwarded-For"}
+	overlap := testConfig()
+	overlap.Sources[1].TrustedIPs = []string{"0.0.0.0/0", "::/0"}
+
+	const (
+		akamai   = "source=akamai, ip=True-Client-IP"
+		noHeader = "source=akamai, ip=connection, reason=no-valid-header"
+		direct   = "source=direct, ip=connection"
+	)
+	runResolutionCases(t, []resolutionCase{
+		{"first source ignores the header of the second", testConfig(), akamaiPeer, headers("203.0.113.7", "1.1.1.1"), "203.0.113.7", "203.0.113.7:0", akamai},
+		{"second source ignores the header of the first", testConfig(), cloudflarePeer, headers("1.1.1.1", "203.0.113.7"), "203.0.113.7", "203.0.113.7:0", "source=cloudflare, ip=CF-Connecting-IP"},
+		{"IPv6 source and visitor", testConfig(), "[2001:db8:ed9e::1]:443", headers("2001:db8:c::7", ""), "2001:db8:c::7", "[2001:db8:c::7]:0", akamai},
+		{"visitor with an address of the other source", testConfig(), akamaiPeer, headers(cloudflareClient, "1.1.1.1"), cloudflareClient, cloudflareClient + ":0", akamai},
+		{"visitor with an address of its own source", testConfig(), akamaiPeer, headers("198.51.100.77", ""), "198.51.100.77", "198.51.100.77:0", akamai},
+		{"visitor that is the peer keeps its port", testConfig(), akamaiPeer, headers("198.51.100.10", ""), "198.51.100.10", akamaiPeer, akamai},
+		{"direct traffic ignores every header", testConfig(), directPeer, headers("1.1.1.1", "1.1.1.1"), "203.0.113.7", directPeer, direct},
+		{"direct IPv6 traffic", testConfig(), "[2001:db8:c::7]:5555", headers("1.1.1.1", "1.1.1.1"), "2001:db8:c::7", "[2001:db8:c::7]:5555", direct},
+		{"source without its header", testConfig(), akamaiPeer, headers("", "1.1.1.1"), "198.51.100.10", akamaiPeer, noHeader},
+		{"header that is not an address", testConfig(), akamaiPeer, headers("garbage, action=rejected", ""), "198.51.100.10", akamaiPeer, noHeader},
+		{"repeated header uses the last line", testConfig(), akamaiPeer, http.Header{"True-Client-Ip": {"1.1.1.1", "203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0", akamai},
+		{"headers are read in order", fallback, akamaiPeer, headers("203.0.113.7", ""), "203.0.113.7", "203.0.113.7:0", akamai},
+		{"invalid header moves on to the next one", fallback, akamaiPeer, http.Header{"True-Client-Ip": {"unknown"}, "X-Forwarded-For": {"1.1.1.1, 203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0", "source=akamai, ip=X-Forwarded-For"},
+		{"the first source wins when ranges overlap", overlap, akamaiPeer, headers("203.0.113.7", "1.1.1.1"), "203.0.113.7", "203.0.113.7:0", akamai},
+	})
+}
+
+func TestForwardedFor(t *testing.T) {
+	cfg := testConfig()
+	cfg.Sources[0].Headers = []string{"X-Forwarded-For"}
 	xff := func(lines ...string) http.Header { return http.Header{"X-Forwarded-For": lines} }
+	const found = "source=akamai, ip=X-Forwarded-For"
+	const notFound = "source=akamai, ip=connection, reason=no-valid-header"
 
-	tests := []struct {
-		name       string
-		peer       string
-		headers    http.Header
-		realIP     string
-		remoteAddr string
-	}{
-		{"single hop", edge, xff("203.0.113.7"), "203.0.113.7", "203.0.113.7:0"},
-		{"forged left side is ignored", edge, xff("1.1.1.1, 203.0.113.7"), "203.0.113.7", "203.0.113.7:0"},
-		{"edge hops are skipped", edge, xff("1.1.1.1, 203.0.113.7, 198.51.100.20, 198.51.100.21"), "203.0.113.7", "203.0.113.7:0"},
-		{"forged trusted IP on the left", edge, xff("198.51.100.99, 203.0.113.7, 198.51.100.20"), "203.0.113.7", "203.0.113.7:0"},
-		{"repeated hops", edge, xff("203.0.113.7, 1.1.1.1, 203.0.113.7"), "203.0.113.7", "203.0.113.7:0"},
-		{"several field lines", edge, xff("1.1.1.1", "203.0.113.7, 198.51.100.20"), "203.0.113.7", "203.0.113.7:0"},
-		{"ports and empty hops", edge, xff("1.1.1.1, 203.0.113.7:5555, , "), "203.0.113.7", "203.0.113.7:0"},
-		{"IPv6 client and edge", "[2001:db8:ed9e::1]:443", xff("1.1.1.1, 2001:db8:c::7, 2001:db8:ed9e::2"), "2001:db8:c::7", "[2001:db8:c::7]:0"},
-		{"IPv4-mapped client", edge, xff("::ffff:203.0.113.7"), "203.0.113.7", "203.0.113.7:0"},
-		{"every hop trusted gives the origin", edge, xff("198.51.100.30, 198.51.100.20"), "198.51.100.30", "198.51.100.30:0"},
-		{"invalid hop never exposes what is on its left", edge, xff("1.1.1.1, garbage, 198.51.100.20"), "198.51.100.10", edge},
-		{"no header", edge, nil, "198.51.100.10", edge},
-		{"True-Client-IP wins", edge, http.Header{"True-Client-Ip": {"203.0.113.9"}, "X-Forwarded-For": {"203.0.113.7"}}, "203.0.113.9", "203.0.113.9:0"},
-		{"untrusted peer cannot use headers", "192.0.2.1:1234", http.Header{"True-Client-Ip": {"1.1.1.1"}, "X-Forwarded-For": {"1.1.1.1"}, "X-Real-Ip": {"1.1.1.1"}}, "192.0.2.1", "192.0.2.1:1234"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			realIP, remoteAddr := resolve(t, recommendedConfig(), tt.peer, tt.headers)
-			if realIP != tt.realIP {
-				t.Errorf("X-Real-IP = %q, want %q", realIP, tt.realIP)
-			}
-			if remoteAddr != tt.remoteAddr {
-				t.Errorf("RemoteAddr = %q, want %q", remoteAddr, tt.remoteAddr)
-			}
-		})
-	}
-}
-
-func TestRewriteRemoteAddr(t *testing.T) {
-	const edge = "198.51.100.10:443"
-
-	t.Run("off by default", func(t *testing.T) {
-		cfg := recommendedConfig()
-		cfg.RewriteRemoteAddr = CreateConfig().RewriteRemoteAddr
-		if _, got := resolve(t, cfg, edge, http.Header{"X-Forwarded-For": {"203.0.113.7"}}); got != edge {
-			t.Errorf("RemoteAddr = %q, want it untouched", got)
-		}
-	})
-
-	t.Run("a value that is not an IP is not written", func(t *testing.T) {
-		if _, got := resolve(t, recommendedConfig(), edge, http.Header{"True-Client-Ip": {"garbage"}}); got != edge {
-			t.Errorf("RemoteAddr = %q, want it untouched", got)
-		}
+	runResolutionCases(t, []resolutionCase{
+		{"single hop", cfg, akamaiPeer, xff("203.0.113.7"), "203.0.113.7", "203.0.113.7:0", found},
+		{"forged left side is ignored", cfg, akamaiPeer, xff("1.1.1.1, 203.0.113.7"), "203.0.113.7", "203.0.113.7:0", found},
+		{"proxies are skipped", cfg, akamaiPeer, xff("1.1.1.1, 203.0.113.7, 198.51.100.20, 198.51.100.21"), "203.0.113.7", "203.0.113.7:0", found},
+		{"only its own proxies are skipped", cfg, akamaiPeer, xff("1.1.1.1, " + cloudflareClient + ", 198.51.100.20"), cloudflareClient, cloudflareClient + ":0", found},
+		{"forged proxy on the left", cfg, akamaiPeer, xff("198.51.100.99, 203.0.113.7, 198.51.100.20"), "203.0.113.7", "203.0.113.7:0", found},
+		{"repeated hops", cfg, akamaiPeer, xff("203.0.113.7, 1.1.1.1, 203.0.113.7"), "203.0.113.7", "203.0.113.7:0", found},
+		{"several field lines", cfg, akamaiPeer, xff("1.1.1.1", "203.0.113.7, 198.51.100.20"), "203.0.113.7", "203.0.113.7:0", found},
+		{"ports and empty hops", cfg, akamaiPeer, xff("1.1.1.1, 203.0.113.7:5555, , "), "203.0.113.7", "203.0.113.7:0", found},
+		{"IPv6", cfg, "[2001:db8:ed9e::1]:443", xff("1.1.1.1, [2001:db8:c::7]:5555, 2001:db8:ed9e::2"), "2001:db8:c::7", "[2001:db8:c::7]:0", found},
+		{"IPv4-mapped client", cfg, akamaiPeer, xff("::ffff:203.0.113.7"), "203.0.113.7", "203.0.113.7:0", found},
+		{"every hop trusted gives the origin", cfg, akamaiPeer, xff("198.51.100.30, 198.51.100.20"), "198.51.100.30", "198.51.100.30:0", found},
+		{"invalid hop never exposes what is on its left", cfg, akamaiPeer, xff("1.1.1.1, garbage, 198.51.100.20"), "198.51.100.10", akamaiPeer, notFound},
+		{"no header", cfg, akamaiPeer, nil, "198.51.100.10", akamaiPeer, notFound},
 	})
 }
 
-func TestResolutionValidation(t *testing.T) {
-	tests := map[string]func(*Config){
-		"unknown strategy":                 func(c *Config) { c.ProcessHeaders[1].Strategy = "rightmost" },
-		"RightmostUntrusted with trustAll": func(c *Config) { c.TrustAll, c.RewriteRemoteAddr = true, false },
-		"rewriteRemoteAddr with trustAll":  func(c *Config) { c.TrustAll, c.ProcessHeaders[1].Strategy = true, "" },
-	}
-	for name, change := range tests {
-		t.Run(name, func(t *testing.T) {
-			cfg := recommendedConfig()
-			change(cfg)
-			if _, err := New(context.Background(), &noopHandler{}, cfg, pluginName); err == nil {
-				t.Error("expected an error")
-			}
-		})
-	}
-}
+func TestOutputOptions(t *testing.T) {
+	cfg := testConfig()
+	cfg.ClientIPHeader = "X-Client-IP"
+	cfg.DiagnosticsHeader = ""
+	cfg.RewriteRemoteAddr = CreateConfig().RewriteRemoteAddr
 
-func TestIsTrustedIP(t *testing.T) {
-	cfg := recommendedConfig()
-	cfg.TrustedIPs = []string{
-		"2a02:26f0::/32", "38.0.0.0/8", "::ffff:10.0.0.0/104",
-		"192.168.0.0/16", "192.168.1.0/24", "203.0.113.7/32", "::1/128",
+	received, _, _ := serve(t, cfg, akamaiPeer, http.Header{"True-Client-Ip": {"203.0.113.7"}, "X-Client-Ip": {"1.1.1.1"}})
+	if got := received.Header.Get("X-Client-IP"); got != "203.0.113.7" {
+		t.Errorf("X-Client-IP = %q, want the client", got)
 	}
-	handler, err := New(context.Background(), http.NotFoundHandler(), cfg, pluginName)
-	if err != nil {
-		t.Fatal(err)
+	if received.RemoteAddr != akamaiPeer {
+		t.Errorf("RemoteAddr = %q, want it untouched by default", received.RemoteAddr)
 	}
-	plugin := handler.(*Plugin)
-
-	for ip, want := range map[string]bool{
-		"2a02:26f0::1":    true,
-		"2a02:26f1::1":    false,
-		"42.2.38.240":     false, // the first 32 bits of 2a02:26f0::
-		"38.1.2.3":        true,
-		"2600:1400::1":    false, // 0x26 = 38
-		"10.1.2.3":        true,  // IPv4-mapped CIDR
-		"::ffff:10.1.2.3": true,
-		"11.1.2.3":        false,
-		"192.168.1.255":   true, // both nested ranges
-		"192.168.2.1":     true, // only the wider range
-		"192.169.0.0":     false,
-		"203.0.113.7":     true,
-		"203.0.113.8":     false,
-		"::1":             true,
-		"::2":             false,
-	} {
-		if got := plugin.isTrustedIP(net.ParseIP(ip)); got != want {
-			t.Errorf("isTrustedIP(%s) = %v, want %v", ip, got, want)
-		}
-	}
-	if plugin.isTrustedIP(nil) {
-		t.Error("isTrustedIP(nil) = true, want false")
-	}
-}
-
-func TestInvalidTrustedIPs(t *testing.T) {
-	for _, entry := range []string{"invalid-cidr", "192.168.1.0/33", "2001:db8::/129", "192.168.1", "10.0.0.1"} {
-		cfg := recommendedConfig()
-		cfg.TrustedIPs = []string{entry}
-		if _, err := New(context.Background(), http.NotFoundHandler(), cfg, pluginName); err == nil {
-			t.Errorf("New accepted trustedIPs entry %q", entry)
+	for _, name := range []string{"X-Real-IP", "X-Real-IP-Diagnostics", ""} {
+		if values, ok := received.Header[http.CanonicalHeaderKey(name)]; ok {
+			t.Errorf("header %q = %q, want none", name, values)
 		}
 	}
 }
 
-func TestParseTrustedIPs(t *testing.T) {
-	// Traefik turns a string into a list by splitting it on commas.
-	fromString := func(s string) []string { return strings.Split(s, ",") }
+func TestRejectDirect(t *testing.T) {
+	cfg := testConfig()
+	cfg.AllowDirect = false
 
-	tests := []struct {
-		name    string
-		entries []string
-		want    []string
-		wantErr bool
-	}{
-		{"list", []string{"10.0.0.0/8", "2001:db8::/32"}, []string{"10.0.0.0/8", "2001:db8::/32"}, false},
-		{"one per line, CRLF and trailing newline", fromString("10.0.0.0/8\r\n2001:db8::/32\r\n"), []string{"10.0.0.0/8", "2001:db8::/32"}, false},
-		{"commas and spaces", fromString("10.0.0.0/8, 11.0.0.0/8 ,\n 12.0.0.0/8"), []string{"10.0.0.0/8", "11.0.0.0/8", "12.0.0.0/8"}, false},
-		{"comments", fromString("# CDN, IPv4 and IPv6\n10.0.0.0/8 # a, b\n\n#11.0.0.0/8\n12.0.0.0/8"), []string{"10.0.0.0/8", "12.0.0.0/8"}, false},
-		{"several blocks", []string{"10.0.0.0/8\n11.0.0.0/8", "12.0.0.0/8"}, []string{"10.0.0.0/8", "11.0.0.0/8", "12.0.0.0/8"}, false},
-		{"CIDR after a comma in a comment", fromString("# old, 11.0.0.0/8\n10.0.0.0/8"), nil, true},
-		{"commented entry does not swallow the next", []string{"10.0.0.0/8 # lan", "11.0.0.0/8"}, nil, true},
-		{"only comments", fromString("# nothing\n"), nil, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseTrustedIPs(tt.entries)
-			if (err != nil) != tt.wantErr || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("got %q, %v; want %q, error %v", got, err, tt.want, tt.wantErr)
+	t.Run("sources are accepted, even without a valid header", func(t *testing.T) {
+		for _, headers := range []http.Header{{"True-Client-Ip": {"203.0.113.7"}}, nil} {
+			if received, _, rec := serve(t, cfg, akamaiPeer, headers); received == nil || rec.Code != http.StatusOK {
+				t.Errorf("headers %v: status %d, want the request to go through", headers, rec.Code)
 			}
-		})
-	}
-}
+		}
+	})
 
-func TestTrustedIPsBlockIsValidated(t *testing.T) {
-	for name, block := range map[string]string{"only comments": "# nothing\n", "invalid CIDR": "10.0.0.0/8\nnope"} {
-		cfg := recommendedConfig()
-		cfg.TrustedIPs = []string{block}
-		if _, err := New(context.Background(), &noopHandler{}, cfg, pluginName); err == nil {
-			t.Errorf("%s: expected an error", name)
+	for _, status := range []int{http.StatusForbidden, 470} {
+		cfg.RejectStatusCode = status
+		received, logged, rec := serve(t, cfg, directPeer, http.Header{"True-Client-Ip": {"1.1.1.1"}, "X-Real-Ip-Diagnostics": {"source=akamai"}})
+		if received != nil {
+			t.Error("the next handler was called")
+		}
+		if rec.Code != status {
+			t.Errorf("status = %d, want %d", rec.Code, status)
+		}
+		if got := logged.Header.Get("X-Real-IP"); got != "203.0.113.7" {
+			t.Errorf("X-Real-IP in the log = %q, want the address of the connection", got)
+		}
+		if got := logged.Header.Get("X-Real-IP-Diagnostics"); got != "source=direct, ip=connection, action=rejected" {
+			t.Errorf("X-Real-IP-Diagnostics in the log = %q", got)
 		}
 	}
 }

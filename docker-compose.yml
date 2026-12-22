@@ -23,6 +23,9 @@ services:
       - --entrypoints.mixed.http.middlewares=realip-mixed@docker
       - --entrypoints.mixeddirect.address=:8084
       - --entrypoints.mixeddirect.http.middlewares=realip-mixeddirect@docker
+      # Only the CDN is accepted. The Docker gateway is not in its ranges, so every request is rejected.
+      - --entrypoints.cdnonly.address=:8085
+      - --entrypoints.cdnonly.http.middlewares=realip-cdnonly@docker
       - --log.level=DEBUG
       - --experimental.localPlugins.realip.moduleName=github.com/david-garcia-garcia/traefik-realip
       - --accesslog=true
@@ -33,7 +36,7 @@ services:
       - --accesslog.fields.headers.names.X-Client-IP=keep
       - --accesslog.fields.headers.names.CF-Connecting-IP=keep
       - --accesslog.fields.headers.names.X-Forwarded-For=keep
-      - --accesslog.fields.headers.names.X-Is-Trusted=keep
+      - --accesslog.fields.headers.names.X-Real-IP-Diagnostics=keep
     ports:
       - "8080:8080"  # Traefik dashboard
       - "80:80"      # HTTP
@@ -41,6 +44,7 @@ services:
       - "8082:8082"  # HTTP, untrusted peer
       - "8083:8083"  # HTTP, several sources, peer in the second one
       - "8084:8084"  # HTTP, several sources, peer in none
+      - "8085:8085"  # HTTP, direct traffic rejected
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - .:/plugins-local/src/github.com/david-garcia-garcia/traefik-realip:ro
@@ -48,7 +52,7 @@ services:
     networks:
       - traefik-net
 
-  # Test service that echoes headers
+  # Test service that echoes headers. realip is on the router here, and the Docker gateway is the trusted proxy
   whoami:
     image: traefik/whoami
     container_name: whoami-test
@@ -57,17 +61,9 @@ services:
       - "traefik.http.routers.whoami.rule=PathPrefix(`/`)"
       - "traefik.http.routers.whoami.entrypoints=web"
       - "traefik.http.routers.whoami.middlewares=realip"
-      - "traefik.http.middlewares.realip.plugin.realip.enabled=true"
-      - "traefik.http.middlewares.realip.plugin.realip.headerName=X-Real-IP"
-      - "traefik.http.middlewares.realip.plugin.realip.processHeaders[0].headerName=CF-Connecting-IP"
-      - "traefik.http.middlewares.realip.plugin.realip.processHeaders[0].depth=-1"
-      - "traefik.http.middlewares.realip.plugin.realip.processHeaders[1].headerName=X-Client-IP"
-      - "traefik.http.middlewares.realip.plugin.realip.processHeaders[1].depth=-1"
-      - "traefik.http.middlewares.realip.plugin.realip.processHeaders[2].headerName=X-Forwarded-For"
-      - "traefik.http.middlewares.realip.plugin.realip.processHeaders[2].depth=-1"
-      - "traefik.http.middlewares.realip.plugin.realip.forceOverwrite=true"
-      - "traefik.http.middlewares.realip.plugin.realip.trustAll=true"
-      - "traefik.http.middlewares.realip.plugin.realip.trustedHeader=X-Is-Trusted"
+      - "traefik.http.middlewares.realip.plugin.realip.sources[0].name=gateway"
+      - "traefik.http.middlewares.realip.plugin.realip.sources[0].trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      - "traefik.http.middlewares.realip.plugin.realip.sources[0].headers=CF-Connecting-IP,X-Client-IP"
     networks:
       - traefik-net
 
@@ -80,12 +76,10 @@ services:
       - "traefik.http.routers.whoami-custom.rule=PathPrefix(`/custom`)"
       - "traefik.http.routers.whoami-custom.entrypoints=web"
       - "traefik.http.routers.whoami-custom.middlewares=realip-custom"
-      - "traefik.http.middlewares.realip-custom.plugin.realip.enabled=true"
-      - "traefik.http.middlewares.realip-custom.plugin.realip.headerName=X-Client-IP"
-      - "traefik.http.middlewares.realip-custom.plugin.realip.processHeaders[0].headerName=X-Forwarded-For"
-      - "traefik.http.middlewares.realip-custom.plugin.realip.processHeaders[0].depth=-1"
-      - "traefik.http.middlewares.realip-custom.plugin.realip.processHeaders[1].headerName=CF-Connecting-IP"
-      - "traefik.http.middlewares.realip-custom.plugin.realip.processHeaders[1].depth=-1"
+      - "traefik.http.middlewares.realip-custom.plugin.realip.clientIPHeader=X-Client-IP"
+      - "traefik.http.middlewares.realip-custom.plugin.realip.sources[0].name=gateway"
+      - "traefik.http.middlewares.realip-custom.plugin.realip.sources[0].trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      - "traefik.http.middlewares.realip-custom.plugin.realip.sources[0].headers=CF-Connecting-IP"
     networks:
       - traefik-net
 
@@ -99,27 +93,9 @@ services:
       - "traefik.http.routers.whoami-disabled.entrypoints=web"
       - "traefik.http.routers.whoami-disabled.middlewares=realip-disabled"
       - "traefik.http.middlewares.realip-disabled.plugin.realip.enabled=false"
-      - "traefik.http.middlewares.realip-disabled.plugin.realip.headerName=X-Real-IP"
-      - "traefik.http.middlewares.realip-disabled.plugin.realip.processHeaders[0].headerName=X-Forwarded-For"
-      - "traefik.http.middlewares.realip-disabled.plugin.realip.processHeaders[0].depth=-1"
-      - "traefik.http.middlewares.realip-disabled.plugin.realip.forceOverwrite=false"
-    networks:
-      - traefik-net
-
-  # Test service with clientAddrFallback enabled
-  whoami-fallback:
-    image: traefik/whoami
-    container_name: whoami-fallback-test
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.whoami-fallback.rule=PathPrefix(`/fallback`)"
-      - "traefik.http.routers.whoami-fallback.entrypoints=web"
-      - "traefik.http.routers.whoami-fallback.middlewares=realip-fallback"
-      - "traefik.http.middlewares.realip-fallback.plugin.realip.enabled=true"
-      - "traefik.http.middlewares.realip-fallback.plugin.realip.headerName=X-Real-IP"
-      - "traefik.http.middlewares.realip-fallback.plugin.realip.processHeaders[0].headerName=clientAddress"
-      - "traefik.http.middlewares.realip-fallback.plugin.realip.processHeaders[0].depth=-1"
-      - "traefik.http.middlewares.realip-fallback.plugin.realip.forceOverwrite=true"
+      - "traefik.http.middlewares.realip-disabled.plugin.realip.sources[0].name=gateway"
+      - "traefik.http.middlewares.realip-disabled.plugin.realip.sources[0].trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      - "traefik.http.middlewares.realip-disabled.plugin.realip.sources[0].headers=CF-Connecting-IP"
     networks:
       - traefik-net
 
@@ -130,44 +106,40 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.entrypoint.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.entrypoint.entrypoints=edge,direct,mixed,mixeddirect"
+      - "traefik.http.routers.entrypoint.entrypoints=edge,direct,mixed,mixeddirect,cdnonly"
       # Native middleware without ipStrategy: it reads the rewritten req.RemoteAddr
       - "traefik.http.routers.allowlist.rule=PathPrefix(`/allowlist`)"
-      - "traefik.http.routers.allowlist.entrypoints=edge,direct,mixed,mixeddirect"
+      - "traefik.http.routers.allowlist.entrypoints=edge,direct,mixed,mixeddirect,cdnonly"
       - "traefik.http.routers.allowlist.middlewares=only-client"
       - "traefik.http.middlewares.only-client.ipallowlist.sourcerange=203.0.113.0/24"
-      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[0].headerName=True-Client-IP"
-      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[0].depth=0"
-      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[1].headerName=X-Forwarded-For"
-      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[1].strategy=RightmostUntrusted"
-      - "traefik.http.middlewares.realip-edge.plugin.realip.processHeaders[2].headerName=clientAddress"
-      - "traefik.http.middlewares.realip-edge.plugin.realip.trustAll=false"
-      - "traefik.http.middlewares.realip-edge.plugin.realip.trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,198.51.100.0/24"
       - "traefik.http.middlewares.realip-edge.plugin.realip.rewriteRemoteAddr=true"
-      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[0].headerName=True-Client-IP"
-      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[0].depth=0"
-      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[1].headerName=X-Forwarded-For"
-      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[1].strategy=RightmostUntrusted"
-      - "traefik.http.middlewares.realip-direct.plugin.realip.processHeaders[2].headerName=clientAddress"
-      - "traefik.http.middlewares.realip-direct.plugin.realip.trustAll=false"
-      - "traefik.http.middlewares.realip-direct.plugin.realip.trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.sources[0].name=cdn"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.sources[0].trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,198.51.100.0/24"
+      - "traefik.http.middlewares.realip-edge.plugin.realip.sources[0].headers=True-Client-IP,X-Forwarded-For"
       - "traefik.http.middlewares.realip-direct.plugin.realip.rewriteRemoteAddr=true"
-      - "traefik.http.middlewares.realip-mixed.plugin.realip.trustAll=false"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.sources[0].name=cdn"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-direct.plugin.realip.sources[0].headers=True-Client-IP,X-Forwarded-For"
       - "traefik.http.middlewares.realip-mixed.plugin.realip.rewriteRemoteAddr=true"
       - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[0].name=akamai"
       - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
-      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[0].processHeaders[0].headerName=True-Client-IP"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[0].headers=True-Client-IP"
       - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[1].name=cloudflare"
       - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[1].trustedIPs=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
-      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[1].processHeaders[0].headerName=CF-Connecting-IP"
-      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.trustAll=false"
+      - "traefik.http.middlewares.realip-mixed.plugin.realip.sources[1].headers=CF-Connecting-IP"
       - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.rewriteRemoteAddr=true"
       - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[0].name=akamai"
       - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
-      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[0].processHeaders[0].headerName=True-Client-IP"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[0].headers=True-Client-IP"
       - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[1].name=cloudflare"
       - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[1].trustedIPs=192.0.2.0/24"
-      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[1].processHeaders[0].headerName=CF-Connecting-IP"
+      - "traefik.http.middlewares.realip-mixeddirect.plugin.realip.sources[1].headers=CF-Connecting-IP"
+      - "traefik.http.middlewares.realip-cdnonly.plugin.realip.rewriteRemoteAddr=true"
+      - "traefik.http.middlewares.realip-cdnonly.plugin.realip.allowDirect=false"
+      - "traefik.http.middlewares.realip-cdnonly.plugin.realip.rejectStatusCode=470"
+      - "traefik.http.middlewares.realip-cdnonly.plugin.realip.sources[0].name=akamai"
+      - "traefik.http.middlewares.realip-cdnonly.plugin.realip.sources[0].trustedIPs=198.51.100.0/24"
+      - "traefik.http.middlewares.realip-cdnonly.plugin.realip.sources[0].headers=True-Client-IP"
     networks:
       - traefik-net
 

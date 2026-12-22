@@ -3,14 +3,11 @@ type: middleware
 import: github.com/david-garcia-garcia/traefik-realip
 summary: traefik plugin to extract and set real client IP address from proxy headers
 testData:
-  enabled: true
-  headerName: "X-Real-IP"
-  forceOverwrite: true
-  trustAll: false
+  clientIPHeader: X-Real-IP
   rewriteRemoteAddr: true
   sources:
     - name: cdn
       trustedIPs:
         - "198.51.100.0/24"
-      processHeaders:
-        - headerName: "CF-Connecting-IP"
+      headers:
+        - CF-Connecting-IP
