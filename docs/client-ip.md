@@ -383,4 +383,6 @@ Quick test, from a machine that is not the CDN, straight to Traefik. The backend
 curl https://your-origin/ -H 'True-Client-IP: 1.1.1.1' -H 'CF-Connecting-IP: 1.1.1.1' -H 'X-Forwarded-For: 1.1.1.1' -H 'X-Real-Ip: 1.1.1.1'
 ```
 
-Then repeat it through the CDN. The result must be the same.
+With `allowDirect: false`, the answer must be the rejection code instead.
+
+Then repeat it through the CDN. The backend must receive your real address.

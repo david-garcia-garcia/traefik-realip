@@ -84,6 +84,31 @@ func TestDisabled(t *testing.T) {
 	}
 }
 
+func TestAcceptedLimits(t *testing.T) {
+	for _, status := range []int{400, 599} {
+		cfg := testConfig()
+		cfg.RejectStatusCode = status
+		cfg.Sources[0].Name = "akamai_2-b"
+		if _, err := New(context.Background(), http.NotFoundHandler(), cfg, pluginName); err != nil {
+			t.Errorf("rejectStatusCode %d: %v", status, err)
+		}
+	}
+}
+
+func TestErrorNamesRemovedOptions(t *testing.T) {
+	_, err := New(context.Background(), http.NotFoundHandler(), CreateConfig(), pluginName)
+	if err == nil {
+		t.Fatal("New accepted a configuration without sources")
+	}
+	for _, option := range []string{
+		"trustAll", "trustedIPs", "processHeaders", "depth", "strategy", "clientAddress", "headerName", "trustedHeader", "forceOverwrite",
+	} {
+		if !strings.Contains(err.Error(), option) {
+			t.Errorf("the error does not mention %s: %v", option, err)
+		}
+	}
+}
+
 func TestValidation(t *testing.T) {
 	tests := map[string]struct {
 		change func(*Config)
@@ -94,7 +119,7 @@ func TestValidation(t *testing.T) {
 		"invalid client header":     {func(c *Config) { c.ClientIPHeader = "X-Real-IP " }, "clientIPHeader"},
 		"invalid diagnostics":       {func(c *Config) { c.DiagnosticsHeader = "a,b" }, "diagnosticsHeader"},
 		"same header twice":         {func(c *Config) { c.DiagnosticsHeader = "x-real-ip" }, "cannot be the same header"},
-		"status code too low":       {func(c *Config) { c.RejectStatusCode = 200 }, "rejectStatusCode"},
+		"status code too low":       {func(c *Config) { c.RejectStatusCode = 399 }, "rejectStatusCode"},
 		"status code too high":      {func(c *Config) { c.RejectStatusCode = 600 }, "rejectStatusCode"},
 		"unnamed source":            {func(c *Config) { c.Sources[0].Name = "" }, `sources[0] "": name`},
 		"name breaks the format":    {func(c *Config) { c.Sources[0].Name = "a, action=rejected" }, "name is required"},
@@ -104,7 +129,7 @@ func TestValidation(t *testing.T) {
 		"source, invalid range":     {func(c *Config) { c.Sources[0].TrustedIPs = []string{"198.51.100.0/99"} }, `sources[0] "akamai"`},
 		"source without headers":    {func(c *Config) { c.Sources[0].Headers = nil }, `sources[0] "akamai": headers`},
 		"source, unnamed header":    {func(c *Config) { c.Sources[0].Headers = []string{""} }, "not a valid header name"},
-		"source, old clientAddress": {func(c *Config) { c.Sources[0].Headers = []string{"True-Client-IP", "clientAddress"} }, "remove clientAddress"},
+		"source, old clientAddress": {func(c *Config) { c.Sources[0].Headers = []string{"True-Client-IP", "ClientAddress"} }, "remove clientAddress"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

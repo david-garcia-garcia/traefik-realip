@@ -252,6 +252,8 @@ To test it, send forged headers straight to Traefik from your computer. The back
 curl https://your-origin/ -H 'True-Client-IP: 1.1.1.1' -H 'CF-Connecting-IP: 1.1.1.1' -H 'X-Forwarded-For: 1.1.1.1'
 ```
 
+With `allowDirect: false`, the answer must be the rejection code instead.
+
 ## Troubleshooting
 
 Start with the [diagnostics header](#diagnostics) in the access log.
@@ -272,18 +274,24 @@ way to configure the plugin.
 
 **Change the configuration and the version together.** With the old options the plugin does not start, and the routers that use it stop being served.
 
+**Create one source for each CDN, with only the header that this CDN sets.** If you copy an old list with several CDNs into one source, a visitor
+who comes through one of them can send the header of the other. [Why](docs/client-ip.md#why-each-header-needs-its-own-ranges).
+
 | Before | Now |
 |---|---|
-| `trustedIPs` | `trustedIPs` of a source |
-| `processHeaders` | `headers` of a source, with only the names. Remove `clientAddress`: the address of the connection is always the last resort |
-| `trustAll: true` | List your proxies. If you really cannot, `trustedIPs: ["0.0.0.0/0", "::/0"]` believes everyone, **so any visitor can choose their IP** |
+| `trustedIPs` | `trustedIPs` of each source |
+| `processHeaders` | `headers` of each source, with only the names that its proxies set. Remove `clientAddress`: the address of the connection is always the last resort |
+| `trustAll: true` | List your proxies. Do not use `0.0.0.0/0`: every address counts as a proxy, so the leftmost one is used, and any visitor can write it |
 | `strategy`, `depth` | Nothing. Headers are always read from the right, skipping `trustedIPs`. If you used `depth` to skip proxies, add their ranges |
 | `headerName` | `clientIPHeader` |
-| `trustedHeader` | `diagnosticsHeader`, which says which source it was instead of `yes` or `no` |
+| `trustedHeader` | `diagnosticsHeader`, for logs only. It says which source it was instead of `yes` or `no` |
 | `forceOverwrite` | Nothing. The header is always written |
 
-Traefik ignores options that do not exist. If you had a custom `headerName`, make sure that you rename it: otherwise the IP goes to `X-Real-IP`, and
-your backend keeps reading a header that nobody overwrites.
+Traefik ignores options that do not exist, so check these two by hand. In both cases, your backend would keep reading a header that **nobody
+overwrites any more, and that visitors can send**:
+
+- **A custom `headerName`.** Rename the option to `clientIPHeader`. Otherwise the IP goes to `X-Real-IP`.
+- **`trustedHeader`.** Backends must stop reading that header. If one still does, remove the header with the `headers` middleware of Traefik.
 
 ```yaml
 # Before

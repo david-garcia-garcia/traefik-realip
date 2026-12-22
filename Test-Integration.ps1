@@ -168,8 +168,8 @@ try {
     try {
         Write-Step "Test 1: Plugin functionality - X-Real-IP header should be set" "Info"
         $response = Invoke-WebRequest -Uri "http://localhost/" -TimeoutSec 10
-        # The plugin should be setting X-Real-IP header based on X-Forwarded-For (which Traefik sets automatically)
-        if ($response.Content -match "X-Real-Ip: ") {
+        # Traefik also sets X-Real-IP, so the diagnostics header is what shows that the plugin ran
+        if ($response.Content -match "X-Real-Ip-Diagnostics: source=gateway, ip=connection, reason=no-valid-header") {
             Write-Step "✓ Test 1 PASSED: Plugin is working - X-Real-IP header is set" "Success"
             $testResults += @{ Test = "Plugin Working"; Status = "PASSED" }
         } else {
@@ -264,7 +264,7 @@ try {
     try {
         Write-Step "Test 6: Disabled plugin should not modify headers" "Info"
         $response = Invoke-WebRequest -Uri "http://localhost/disabled" -Headers @{
-            "X-Forwarded-For" = "203.0.113.1"
+            "CF-Connecting-IP" = "203.0.113.1"
         } -TimeoutSec 10
         if ($response.Content -notmatch "X-Real-Ip: 203.0.113.1") {
             Write-Step "✓ Test 6 PASSED: Disabled plugin doesn't modify headers" "Success"

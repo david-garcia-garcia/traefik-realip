@@ -49,6 +49,10 @@ func TestSources(t *testing.T) {
 	}
 	fallback := testConfig()
 	fallback.Sources[0].Headers = []string{"True-Client-IP", "X-Forwarded-For"}
+	spaces := testConfig() // what "True-Client-IP, X-Forwarded-For" becomes
+	spaces.Sources[0].Headers = []string{"True-Client-IP", " X-Forwarded-For"}
+	linkLocal := testConfig()
+	linkLocal.Sources[0].TrustedIPs = []string{"fe80::/10"}
 	overlap := testConfig()
 	overlap.Sources[1].TrustedIPs = []string{"0.0.0.0/0", "::/0"}
 
@@ -71,6 +75,9 @@ func TestSources(t *testing.T) {
 		{"repeated header uses the last line", testConfig(), akamaiPeer, http.Header{"True-Client-Ip": {"1.1.1.1", "203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0", akamai},
 		{"headers are read in order", fallback, akamaiPeer, headers("203.0.113.7", ""), "203.0.113.7", "203.0.113.7:0", akamai},
 		{"invalid header moves on to the next one", fallback, akamaiPeer, http.Header{"True-Client-Ip": {"unknown"}, "X-Forwarded-For": {"1.1.1.1, 203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0", "source=akamai, ip=X-Forwarded-For"},
+		{"spaces around a header name", spaces, akamaiPeer, http.Header{"X-Forwarded-For": {"203.0.113.7"}}, "203.0.113.7", "203.0.113.7:0", "source=akamai, ip=X-Forwarded-For"},
+		{"link-local proxy with a zone", linkLocal, "[fe80::1%eth0]:443", headers("203.0.113.7", ""), "203.0.113.7", "203.0.113.7:0", akamai},
+		{"link-local peer without its header", linkLocal, "[fe80::1%eth0]:443", nil, "fe80::1", "[fe80::1%eth0]:443", noHeader},
 		{"the first source wins when ranges overlap", overlap, akamaiPeer, headers("203.0.113.7", "1.1.1.1"), "203.0.113.7", "203.0.113.7:0", akamai},
 	})
 }
@@ -95,6 +102,7 @@ func TestForwardedFor(t *testing.T) {
 		{"IPv4-mapped client", cfg, akamaiPeer, xff("::ffff:203.0.113.7"), "203.0.113.7", "203.0.113.7:0", found},
 		{"every hop trusted gives the origin", cfg, akamaiPeer, xff("198.51.100.30, 198.51.100.20"), "198.51.100.30", "198.51.100.30:0", found},
 		{"invalid hop never exposes what is on its left", cfg, akamaiPeer, xff("1.1.1.1, garbage, 198.51.100.20"), "198.51.100.10", akamaiPeer, notFound},
+		{"a port without an address is an invalid hop", cfg, akamaiPeer, xff("1.1.1.1, :5555, 198.51.100.20"), "198.51.100.10", akamaiPeer, notFound},
 		{"no header", cfg, akamaiPeer, nil, "198.51.100.10", akamaiPeer, notFound},
 	})
 }

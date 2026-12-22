@@ -127,8 +127,8 @@ func validateOutput(cfg *Config) error {
 func newSources(configs []SourceConfig) ([]source, error) {
 	if len(configs) == 0 {
 		// Traefik ignores unknown options, so this is also what a configuration written for an older version gets.
-		return nil, fmt.Errorf("sources cannot be empty. trustAll, trustedIPs, processHeaders, headerName, "+
-			"trustedHeader and forceOverwrite no longer exist, see %s", upgradeURL)
+		return nil, fmt.Errorf("sources cannot be empty. trustAll, trustedIPs, processHeaders, depth, strategy, "+
+			"clientAddress, headerName, trustedHeader and forceOverwrite no longer exist, see %s", upgradeURL)
 	}
 
 	names := map[string]bool{directSource: true}
@@ -149,30 +149,34 @@ func newSources(configs []SourceConfig) ([]source, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", label, err)
 		}
-		if err := validateHeaders(cfg.Headers); err != nil {
+		headers, err := parseHeaders(cfg.Headers)
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", label, err)
 		}
 
-		sources = append(sources, source{name: cfg.Name, trustedIPs: trustedIPs, headers: cfg.Headers})
+		sources = append(sources, source{name: cfg.Name, trustedIPs: trustedIPs, headers: headers})
 	}
 	return sources, nil
 }
 
-// validateHeaders checks the headers of a source.
-func validateHeaders(headers []string) error {
-	if len(headers) == 0 {
-		return fmt.Errorf("headers cannot be empty")
+// parseHeaders validates the header names of a source. Traefik splits "A, B" on the comma and keeps the space.
+func parseHeaders(entries []string) ([]string, error) {
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("headers cannot be empty")
 	}
-	for _, header := range headers {
+	headers := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		header := strings.TrimSpace(entry)
 		if !isToken(header) {
-			return fmt.Errorf("%q is not a valid header name", header)
+			return nil, fmt.Errorf("%q is not a valid header name", header)
 		}
 		// It was a special name in older versions. Now it would be a header that the visitor can send.
 		if strings.EqualFold(header, "clientAddress") {
-			return fmt.Errorf("remove clientAddress from headers, the address of the connection is always the last resort")
+			return nil, fmt.Errorf("remove clientAddress from headers, the address of the connection is always the last resort")
 		}
+		headers = append(headers, header)
 	}
-	return nil
+	return headers, nil
 }
 
 // isToken reports whether s can be written in the diagnostics header without breaking its format.
@@ -275,7 +279,7 @@ func (p *Plugin) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 
 // resolve chooses the client IP from the address of the connection and the headers of its source.
 func (p *Plugin) resolve(req *http.Request) decision {
-	peer := cleanIPAddress(req.RemoteAddr)
+	peer, _, _ := strings.Cut(cleanIPAddress(req.RemoteAddr), "%") // without the zone of a link-local IPv6 address
 	peerIP := net.ParseIP(peer)
 	for _, src := range p.sources {
 		if !containsIP(src.trustedIPs, peerIP) {
@@ -324,11 +328,10 @@ func rightmostUntrusted(lines []string, trustedIPs *iplookup.Helper) string {
 	hops := strings.Split(strings.Join(lines, ","), ",")
 	leftmost := ""
 	for i := len(hops) - 1; i >= 0; i-- {
-		hop := cleanIPAddress(hops[i])
-		if hop == "" {
+		if strings.TrimSpace(hops[i]) == "" {
 			continue
 		}
-		ip := net.ParseIP(hop)
+		ip := net.ParseIP(cleanIPAddress(hops[i]))
 		if ip == nil {
 			return ""
 		}
