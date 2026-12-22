@@ -25,7 +25,7 @@ The choice is made once, before `RemoteAddr` is rewritten. `sources` does not st
 In progress. 1 items remain.
 
 Priority: P2 — visitors can choose their IP when two CDNs share an entrypoint; separate entrypoints avoid it
-Reviewed head: 4fd47cd
+Reviewed head: af79eff
 Owner decision: None.
 
 ## Review scores
@@ -85,7 +85,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 1 added / 0 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 4fd47cd55c6abf14fdd8e3bed328bd633a6e93ec | Card must match the branch you measured |
+| Reviewed head | af79eff1f7a3ce27c917aa62a9bb1e51ab137886 | Card must match the branch you measured |
 
 ### Stored data model
 None.
