@@ -22,17 +22,17 @@ Router rules, traces and requests without a router still see the forged headers,
 **End users.** None.
 
 ## Merge readiness
-In progress. 0 items remain.
+Ready for review. 0 items remain.
 
 Priority: P3 — ranges must be kept in two places; the second list still works
-Reviewed head: 2d83a16
+Reviewed head: bf68072
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
 | Measure | Result | What it means |
 | --- | --- | --- |
-| Overall readiness | 1/6 | Not ready |
-| CI proof | 1/6 | not seen |
+| Overall readiness | 6/6 | Ready |
+| CI proof | 6/6 | succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51044304066 |
 | Local tests proof | N/A | remote PR — CI proof covers this |
 | Review resolution | 6/6 | no open PR comments |
 
@@ -42,7 +42,7 @@ Owner decision: Required. See Explore Decisions.
 | Branch | 2026-12-22-clean-direct-forwarded-headers pushed | `git` |
 | OpenSpec | reset-direct-forwarded-headers | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/10 | pr-host |
-| CI | not seen | caller omitted CI snapshot |
+| CI | build 51044304066 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51044304066 | https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51044304066 |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -61,7 +61,7 @@ None.
 None.
 
 ## How this fits together
-Ticket 2026-12-22-clean-direct-forwarded-headers on branch 2026-12-22-clean-direct-forwarded-headers targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/10; CI not seen.
+Ticket 2026-12-22-clean-direct-forwarded-headers on branch 2026-12-22-clean-direct-forwarded-headers targeting master; PR https://github.com/david-garcia-garcia/traefik-realip/pull/10; CI build 51044304066 succeeded https://github.com/david-garcia-garcia/traefik-realip/actions/runs/51044304066.
 
 ## Explore Decisions
 | Question | Rank | Decision | By |
@@ -90,7 +90,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 2 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 2d83a166fe13c3804471f92acf5f6ebb0d972f24 | Card must match the branch you measured |
+| Reviewed head | bf68072f91d358e4b7638ecdd902a972b26c33c5 | Card must match the branch you measured |
 
 ### Stored data model
 None.
