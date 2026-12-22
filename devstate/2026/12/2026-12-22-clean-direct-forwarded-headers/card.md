@@ -1,11 +1,19 @@
 ## Motivation
-Not yet.
+Some proxies only send the client IP in `X-Forwarded-For`. Traefik deletes that header unless the entrypoint trusts the proxy, so its ranges were needed twice: in the plugin, and in the static configuration, where a change needs a restart.
+
+`forwardedHeaders.insecure: true` avoids the second list, but it lets everything through. A visitor who connected directly could send `X-Forwarded-Proto: https` or a false client certificate, and the backend received them.
+
+Priority: P3 — ranges must be kept in two places; the second list still works
 
 ## Implementation
-Not yet.
+When a connection matches no source, the plugin does what Traefik does on an entrypoint that trusts nobody. It deletes the same headers, and calculates the protocol, host and port from the connection.
+
+An integration test sends the same forged request to an entrypoint with `insecure` and to one without it, and compares what the backend receives.
+
+Router rules, traces and requests without a router still see the forged headers, because they run before the plugin. The guide explains it.
 
 ## What this changes
-**Operators.** None.
+**Operators.** Proxies that only send `X-Forwarded-For` can use `insecure: true`, and their ranges stay only in the plugin. The plugin must be the first middleware of the entrypoint. Proxies that send `X-Forwarded-*` must be in a source, or those headers are lost.
 
 **Admin users.** None.
 
@@ -16,8 +24,8 @@ Not yet.
 ## Merge readiness
 In progress. 0 items remain.
 
-Priority: unknown — motivation not written
-Reviewed head: 5af0bad
+Priority: P3 — ranges must be kept in two places; the second list still works
+Reviewed head: 0c954fa
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -34,7 +42,7 @@ Owner decision: Required. See Explore Decisions.
 | Branch | 2026-12-22-clean-direct-forwarded-headers pushed | `git` |
 | OpenSpec | reset-direct-forwarded-headers | `openspec/` |
 | Pull request | https://github.com/david-garcia-garcia/traefik-realip/pull/10 | pr-host |
-| CI | not seen | ci-host |
+| CI | not seen | caller omitted CI snapshot |
 | Local tests | passed | handoff.yaml localTests |
 | PR comments | no comments | devstate/comments.md |
 
@@ -62,7 +70,15 @@ Ticket 2026-12-22-clean-direct-forwarded-headers on branch 2026-12-22-clean-dire
 None.
 
 ## Axis review
-None.
+[Standards](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_standards.md) — 0 total, 0 pending, 0 completed
+[Nitpicks](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_nitpicks.md) — 0 total, 0 pending, 0 completed
+[Spec](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_spec.md) — 0 total, 0 pending, 0 completed
+[Scope](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_scope.md) — 0 total, 0 pending, 0 completed
+[Security](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_security.md) — 0 total, 0 pending, 0 completed
+[Performance](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_performance.md) — 0 total, 0 pending, 0 completed
+[Dead](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_dead.md) — 0 total, 0 pending, 0 completed
+[Test coverage](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/devstate/2026/12/2026-12-22-clean-direct-forwarded-headers/codereview_coverage.md) — 0 total, 0 pending, 0 completed
+
 
 ## Agent review details
 
@@ -71,7 +87,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 5af0bad9a65ea4c7703546544549727c21eafc97 | Card must match the branch you measured |
+| Reviewed head | 0c954fa80089a6c7003fd68337cd8e2f0c9b5089 | Card must match the branch you measured |
 
 ### Stored data model
 None.
