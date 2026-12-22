@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: e9c72d7
+Reviewed head: 342a273
 Owner decision: None.
 
 ## Review scores
@@ -68,7 +68,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | e9c72d78b320d4268d39676965705e228b522c1c | Card must match the branch you measured |
+| Reviewed head | 342a273a4192a77e17f0462d852eab82b22b8de0 | Card must match the branch you measured |
 
 ### Stored data model
 None.
