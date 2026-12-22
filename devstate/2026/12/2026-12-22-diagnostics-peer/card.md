@@ -21,7 +21,7 @@ The diagnostics header now ends with `peer`, the address of the connection. It i
 In progress. 0 items remain.
 
 Priority: P3 — the proxy address is lost after the rewrite; the access log still has it
-Reviewed head: 6fcc2ab
+Reviewed head: 54bebef
 Owner decision: None.
 
 ## Review scores
@@ -44,7 +44,10 @@ Owner decision: None.
 
 ## Specs
 Worktree:
-- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/openspec/changes/add-peer-to-diagnostics/proposal.md) — modified
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/openspec/changes/archive/2026-12-22-add-peer-to-diagnostics/proposal.md) — modified
+
+Completed:
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-diagnostics-peer/openspec/specs/core_realip_client-ip_sources/spec.md) — modified
 
 
 ## Deviations from the ask
@@ -78,9 +81,9 @@ None.
 ### Review metrics
 | Metric | Value | Why it matters |
 | --- | --- | --- |
-| Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
+| Specs in this PR | 0 added / 2 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 6fcc2abf5fc833da90f30fed49af760520a0571e | Card must match the branch you measured |
+| Reviewed head | 54bebef68650650df2bb8228868873fa56cb87f1 | Card must match the branch you measured |
 
 ### Stored data model
 None.
