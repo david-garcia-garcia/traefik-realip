@@ -17,7 +17,7 @@ Not yet.
 In progress. 0 items remain.
 
 Priority: unknown — motivation not written
-Reviewed head: 4b33972
+Reviewed head: 2e4f5b3
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -69,7 +69,7 @@ None.
 | --- | --- | --- |
 | Specs in this PR | none | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 4b339720be9381fa0859af236b06c6ec038802c7 | Card must match the branch you measured |
+| Reviewed head | 2e4f5b32a1b5699ff56055f99b17fb138eea3542 | Card must match the branch you measured |
 
 ### Stored data model
 None.
