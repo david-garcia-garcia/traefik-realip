@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Decide the client IP when direct traffic and several proxies share an entrypoint.
+Decide the client IP when direct traffic and proxies share an entrypoint, and explain the decision.
 
 ## Requirements
 
 ### Requirement: The connection selects the source
-When `sources` is configured, the plugin SHALL read only the headers of the first source whose `trustedIPs` contain the address of the connection.
+The plugin SHALL read only the headers of the first source whose `trustedIPs` contain the address of the connection.
 
 #### Scenario: Header of another source
 - **WHEN** a request arrives from a Cloudflare address with `CF-Connecting-IP: 203.0.113.7` and `True-Client-IP: 1.1.1.1`
@@ -18,7 +18,7 @@ When `sources` is configured, the plugin SHALL read only the headers of the firs
 - **THEN** the client IP is that address, and `CF-Connecting-IP` is not read
 
 ### Requirement: Other connections are direct traffic
-The plugin SHALL use the address of the connection as the client IP when no source contains it, or when the selected source gives no valid IP address.
+The plugin SHALL use the address of the connection as the client IP when no source contains it, or when the selected source gives no valid IP address. When `allowDirect` is `false`, it SHALL reject with `rejectStatusCode` the connections that no source contains.
 
 #### Scenario: Direct request with forged headers
 - **WHEN** a request arrives from `203.0.113.7`, which is in no source, with `True-Client-IP: 1.1.1.1`
@@ -28,9 +28,35 @@ The plugin SHALL use the address of the connection as the client IP when no sour
 - **WHEN** the only header of the selected source contains `garbage`
 - **THEN** the client IP is the address of the connection
 
-### Requirement: Ambiguous configurations do not start
-The plugin SHALL refuse to start when `sources` is combined with `trustAll: true`, `trustedIPs` or custom `processHeaders`, or when a source has no ranges or no headers.
+#### Scenario: Direct request where only the CDN is accepted
+- **WHEN** `allowDirect` is `false`, `rejectStatusCode` is `470`, and a request arrives from an address in no source
+- **THEN** the response status is `470` and the request does not reach the next handler
 
-#### Scenario: Leftover option
-- **WHEN** `sources` and `trustedIPs` are both set
-- **THEN** the plugin returns an error that names the option
+### Requirement: Headers are read from the right
+The plugin SHALL take from each header the first address, starting from the right, that is not in the `trustedIPs` of the source. It SHALL never use an address to the left of a value that is not an IP address.
+
+#### Scenario: Forged address on the left
+- **WHEN** the selected source sends `X-Forwarded-For: 1.1.1.1, 203.0.113.7, 198.51.100.20`, and only `198.51.100.20` is in its `trustedIPs`
+- **THEN** the client IP is `203.0.113.7`
+
+### Requirement: Decisions are explained
+The plugin SHALL write in `diagnosticsHeader` the source, where the IP came from, and whether the request was rejected. The value SHALL NOT contain text sent by the client.
+
+#### Scenario: Rejected request in the access log
+- **WHEN** a direct request is rejected
+- **THEN** the header in the access log is `source=direct, ip=connection, action=rejected`
+
+#### Scenario: Forged diagnostics
+- **WHEN** a request arrives with its own value in `diagnosticsHeader`
+- **THEN** the plugin replaces it
+
+### Requirement: Unsafe or ambiguous configurations do not start
+The plugin SHALL refuse to start without sources, or when a source has no unique name, no ranges or no headers.
+
+#### Scenario: Configuration of an older version
+- **WHEN** the configuration has `trustedIPs` and `processHeaders`, but no `sources`
+- **THEN** the plugin returns an error that names the removed options and links to the upgrade guide
+
+#### Scenario: Leftover special header
+- **WHEN** the `headers` of a source include `clientAddress`
+- **THEN** the plugin returns an error that asks to remove it
