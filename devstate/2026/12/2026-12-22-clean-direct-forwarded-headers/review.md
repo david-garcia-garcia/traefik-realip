@@ -29,3 +29,8 @@ head: 0c954fa80089a6c7003fd68337cd8e2f0c9b5089
 phase: devdocsimpact
 verdict: in progress
 head: 575f63f16e97d8027c49c54c43eae74632eedb7a
+
+## archive (2026-12-22)
+phase: archive
+verdict: in progress
+head: 2d83a166fe13c3804471f92acf5f6ebb0d972f24

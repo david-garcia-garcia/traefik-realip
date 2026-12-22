@@ -25,7 +25,7 @@ Router rules, traces and requests without a router still see the forged headers,
 In progress. 0 items remain.
 
 Priority: P3 — ranges must be kept in two places; the second list still works
-Reviewed head: 575f63f
+Reviewed head: 2d83a16
 Owner decision: Required. See Explore Decisions.
 
 ## Review scores
@@ -48,7 +48,10 @@ Owner decision: Required. See Explore Decisions.
 
 ## Specs
 Worktree:
-- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/openspec/changes/reset-direct-forwarded-headers/proposal.md) — modified
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/openspec/changes/archive/2026-12-22-reset-direct-forwarded-headers/proposal.md) — modified
+
+Completed:
+- [core_realip_client-ip_sources](https://github.com/david-garcia-garcia/traefik-realip/blob/2026-12-22-clean-direct-forwarded-headers/openspec/specs/core_realip_client-ip_sources/spec.md) — modified
 
 
 ## Deviations from the ask
@@ -85,9 +88,9 @@ None.
 ### Review metrics
 | Metric | Value | Why it matters |
 | --- | --- | --- |
-| Specs in this PR | 0 added / 1 modified | Same list as ## Specs |
+| Specs in this PR | 0 added / 2 modified | Same list as ## Specs |
 | Open reviewer comments walked | 0 FIX / 0 ANSWER / 0 open | Unanswered review is merge risk |
-| Reviewed head | 575f63f16e97d8027c49c54c43eae74632eedb7a | Card must match the branch you measured |
+| Reviewed head | 2d83a166fe13c3804471f92acf5f6ebb0d972f24 | Card must match the branch you measured |
 
 ### Stored data model
 None.
